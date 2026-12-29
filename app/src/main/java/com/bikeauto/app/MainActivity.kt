@@ -14,6 +14,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.MediaPlayer
+import android.media.projection.MediaProjectionManager
 import android.media.ToneGenerator
 import android.media.AudioManager
 import android.net.Uri
@@ -29,12 +30,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.NetworkInterface
+import java.net.Inet4Address
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 class MainActivity : Activity(), LocationListener, SensorEventListener {
+    private val usbMirrorRequestCode = 71
     private val prefs by lazy { getSharedPreferences("bike_auto_data", MODE_PRIVATE) }
     private lateinit var locationManager: LocationManager
     private lateinit var speedGauge: GaugeView
@@ -187,6 +191,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         left.addView(musicControls)
         left.addView(action("اختيار الموسيقى", Color.rgb(47, 72, 94)) { chooseMusic() })
         left.addView(action("عكس شاشة الهاتف عبر USB", Color.rgb(47, 72, 94)) { requestUsbScreenShare() })
+        left.addView(action("إعادة استقبال USB", Color.rgb(47, 72, 94)) { restartUsbReceiver() })
         mirrorPreview = ImageView(this).apply {
             setBackgroundColor(Color.rgb(3, 8, 14))
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -366,6 +371,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     private fun startGpsUpdates() {
         try {
+            locationManager.removeUpdates(this)
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
             gpsText.text = "● GPS جاهز"
             gpsText.setTextColor(Color.rgb(60, 210, 145))
@@ -593,12 +599,54 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         try { if (p.isPlaying) p.pause() else p.start() } catch (_: Exception) {}
     }
 
+    private fun restartUsbReceiver() {
+        mirrorReceiver?.stopReceiver()
+        mirrorReceiver = MirrorReceiver { bytes ->
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bitmap != null) runOnUiThread {
+                mirrorPreview?.setImageBitmap(bitmap)
+                mirrorPreview?.visibility = View.VISIBLE
+                mediaStatus.text = "الهاتف متصل عبر USB"
+            }
+        }.also { it.start() }
+        Toast.makeText(this, "تمت إعادة تشغيل استقبال USB", Toast.LENGTH_SHORT).show()
+    }
+
     private fun requestUsbScreenShare() {
-        Toast.makeText(this, "ميزة عكس الشاشة عبر USB تحتاج إعداداً واختباراً على الهاتف والتابلت؛ استقبال الصور في هذه النسخة ليس ضماناً لاتصال كل الأجهزة.", Toast.LENGTH_LONG).show()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            var hasUsb = false
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                val name = network.name.lowercase()
+                if (network.isUp && (name.contains("usb") || name.contains("rndis"))) {
+                    hasUsb = network.inetAddresses.toList().any { it is Inet4Address && !it.isLoopbackAddress }
+                    if (hasUsb) break
+                }
+            }
+            if (!hasUsb) {
+                Toast.makeText(this, "وصّل كابل USB-C وفعّل ربط USB من إعدادات الهاتف، ثم أعد المحاولة.", Toast.LENGTH_LONG).show()
+                try { startActivity(Intent("android.settings.TETHER_SETTINGS")) } catch (_: Exception) {}
+                return
+            }
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            startActivityForResult(manager.createScreenCaptureIntent(), usbMirrorRequestCode)
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر بدء مشاركة الشاشة عبر USB.", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == usbMirrorRequestCode && resultCode == RESULT_OK && data != null) {
+            val service = Intent(this, UsbMirrorProjectionService::class.java).apply {
+                putExtra("resultCode", resultCode)
+                putExtra("resultData", data)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            Toast.makeText(this, "بدأت مشاركة الشاشة؛ يلزم أن يكون التابلت مستعداً للاستقبال على USB.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == 20 && resultCode == RESULT_OK && data != null) {
             try {
                 val selected = mutableListOf<Uri>()
@@ -628,7 +676,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     override fun onResume() {
         super.onResume()
         if (::locationManager.isInitialized && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()) } catch (_: Exception) {}
+            try { startGpsUpdates() } catch (_: Exception) {}
         }
     }
 
