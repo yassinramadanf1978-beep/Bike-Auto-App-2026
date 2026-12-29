@@ -21,6 +21,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.media.projection.MediaProjectionManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.webkit.WebView
@@ -38,6 +39,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var mirrorPreview: ImageView
     private lateinit var mirrorStatusText: TextView
     private var mirrorReceiver: MirrorReceiver? = null
+    private val usbMirrorRequestCode = 71
     private lateinit var mapView: WebView
     private lateinit var shortcutsLayout: LinearLayout
     private var lastLatitude: Double? = null
@@ -73,7 +75,7 @@ class MainActivity : Activity(), LocationListener {
                 mirrorPreview.setImageBitmap(bitmap)
                 mirrorPreview.visibility = View.VISIBLE
                 mirrorStatusText.visibility = View.VISIBLE
-                mirrorStatusText.text = "الهاتف متصل — " + localIpAddress() + ":8765"
+                mirrorStatusText.text = "الهاتف متصل عبر USB"
             }
         }.also { it.start() }
         requestGps()
@@ -134,9 +136,13 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(actionButton("تصفير",Color.rgb(55,70,88)){resetTrip()})
         root.addView(controls)
 
-        root.addView(label("عكس شاشة الهاتف",16f))
-        mirrorStatusText=label("بانتظار اتصال الهاتف",11f,Color.LTGRAY).apply { visibility=View.GONE }
+        root.addView(label("عكس شاشة الهاتف عبر USB",16f))
+        mirrorStatusText=label("وصّل الهاتف والتابلت بكابل USB-C وفعّل ربط USB عند الحاجة",11f,Color.LTGRAY)
         root.addView(mirrorStatusText)
+        val mirrorActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        mirrorActions.addView(actionButton("إرسال شاشة الهاتف", Color.rgb(0,125,170)) { requestUsbScreenShare() })
+        mirrorActions.addView(actionButton("إعادة استقبال USB", Color.rgb(45,70,90)) { restartUsbReceiver() })
+        root.addView(mirrorActions)
         mirrorPreview=ImageView(this).apply {
             setBackgroundColor(Color.rgb(4,7,10)); scaleType=ImageView.ScaleType.FIT_CENTER
             visibility=View.GONE
@@ -197,6 +203,53 @@ class MainActivity : Activity(), LocationListener {
                 .show()
         } catch (_: Exception) {
             Toast.makeText(this, "تعذر عرض التطبيقات المتاحة.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+
+    private fun restartUsbReceiver() {
+        mirrorReceiver?.stopReceiver()
+        mirrorReceiver = MirrorReceiver { bytes ->
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bitmap != null) runOnUiThread {
+                mirrorPreview.setImageBitmap(bitmap)
+                mirrorPreview.visibility = View.VISIBLE
+                mirrorStatusText.text = "الهاتف متصل عبر USB"
+            }
+        }.also { it.start() }
+        Toast.makeText(this, "تم تشغيل استقبال USB فقط", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestUsbScreenShare() {
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            var hasUsb = false
+            while (interfaces.hasMoreElements()) {
+                val name = interfaces.nextElement().name.lowercase()
+                if (name.contains("usb") || name.contains("rndis")) { hasUsb = true; break }
+            }
+            if (!hasUsb) {
+                Toast.makeText(this, "وصّل كابل USB-C وفعّل «ربط USB» من إعدادات الهاتف، ثم أعد المحاولة.", Toast.LENGTH_LONG).show()
+                try { startActivity(Intent("android.settings.TETHER_SETTINGS")) } catch (_: Exception) {}
+                return
+            }
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            startActivityForResult(manager.createScreenCaptureIntent(), usbMirrorRequestCode)
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر بدء مشاركة الشاشة عبر USB.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == usbMirrorRequestCode && resultCode == RESULT_OK && data != null) {
+            val service = Intent(this, UsbMirrorProjectionService::class.java).apply {
+                putExtra("resultCode", resultCode)
+                putExtra("resultData", data)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            Toast.makeText(this, "بدأ البحث عن التابلت عبر USB فقط.", Toast.LENGTH_LONG).show()
         }
     }
 
