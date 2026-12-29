@@ -39,6 +39,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var mirrorStatusText: TextView
     private var mirrorReceiver: MirrorReceiver? = null
     private lateinit var mapView: WebView
+    private lateinit var shortcutsLayout: LinearLayout
     private var lastLatitude: Double? = null
     private var lastLongitude: Double? = null
     private var lastLocation: Location? = null
@@ -150,11 +151,11 @@ class MainActivity : Activity(), LocationListener {
         root.addView(audio)
         root.addView(actionButton("اختيار ملف موسيقي",Color.rgb(35,48,64)){chooseMusic()})
 
-        val shortcuts=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        shortcuts.addView(actionButton("الخرائط",Color.rgb(38,75,95)){mapView.requestFocus(); mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
-        shortcuts.addView(actionButton("الإعدادات",Color.rgb(48,58,75)){try{startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}catch(_:Exception){}})
-        shortcuts.addView(actionButton("+ اختصار",Color.rgb(65,75,95)){Toast.makeText(this@MainActivity,"إضافة اختصارات مخصصة قيد التطوير",Toast.LENGTH_SHORT).show()})
-        root.addView(shortcuts)
+        shortcutsLayout=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        shortcutsLayout.addView(actionButton("الخرائط",Color.rgb(38,75,95)){mapView.requestFocus(); mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
+        shortcutsLayout.addView(actionButton("الإعدادات",Color.rgb(48,58,75)){try{startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}catch(_:Exception){}})
+        shortcutsLayout.addView(actionButton("＋ إضافة",Color.rgb(65,75,95)){chooseShortcut()})
+        root.addView(shortcutsLayout)
 
         mapView=WebView(this).apply {
             settings.javaScriptEnabled=true; settings.domStorageEnabled=true; settings.allowFileAccess=true
@@ -171,6 +172,32 @@ class MainActivity : Activity(), LocationListener {
         mapModes.addView(actionButton("مصر",Color.rgb(45,65,82)){mapView.evaluateJavascript("window.goToCountry('egypt')",null)})
         root.addView(mapModes)
         setContentView(root)
+    }
+
+    private fun chooseShortcut() {
+        try {
+            val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+                .sortedBy { packageManager.getApplicationLabel(it).toString() }
+            if (apps.isEmpty()) return
+            val names = apps.map { packageManager.getApplicationLabel(it).toString() }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("اختر تطبيقاً لإضافته")
+                .setItems(names) { _, which ->
+                    val app = apps[which]
+                    val launch = packageManager.getLaunchIntentForPackage(app.packageName)
+                    if (launch != null) {
+                        val title = names[which]
+                        shortcutsLayout.addView(actionButton(title, Color.rgb(47,78,91)) {
+                            try { startActivity(launch) } catch (_: Exception) {}
+                        }, shortcutsLayout.childCount - 1)
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر عرض التطبيقات المتاحة.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun localIpAddress(): String {
