@@ -266,6 +266,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         mapPanel.addView(navStatusText, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(5) })
         val side = panelColumn(panel)
         side.setPadding(dp(10), dp(8), dp(10), dp(8))
+        side.layoutParams = ScrollView.LayoutParams(-1, -2)
         side.addView(text("عداد الدراجة", 17f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
         side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(180)))
@@ -444,6 +445,18 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         }
         header.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
         page.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
+        val searchApps = EditText(this).apply {
+            hint = "ابحث عن تطبيق"
+            singleLine = true
+            textSize = 14f
+            setTextColor(fg)
+            setHintTextColor(muted)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(panel); cornerRadius = dp(14).toFloat()
+            }
+        }
+        page.addView(searchApps, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(6) })
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -453,6 +466,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             setPadding(0, dp(8), 0, dp(8))
         }
         val apps = launcherApps()
+        val appTiles = mutableListOf<Pair<String, View>>()
+        val appRows = mutableListOf<LinearLayout>()
         val columns = 3
         var row: LinearLayout? = null
         apps.forEachIndexed { index, info ->
@@ -462,6 +477,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                     gravity = Gravity.TOP
                 }
                 appList.addView(row, LinearLayout.LayoutParams(-1, dp(112)))
+                row?.let { appRows.add(it) }
             }
             val label = packageManager.getApplicationLabel(info).toString()
             val tile = LinearLayout(this).apply {
@@ -494,6 +510,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             row?.addView(tile, LinearLayout.LayoutParams(0, dp(100), 1f).apply {
                 setMargins(dp(4), dp(4), dp(4), dp(4))
             })
+            appTiles.add(label to tile)
         }
         if (apps.isEmpty()) {
             appList.addView(text("لم يتم العثور على تطبيقات قابلة للفتح", 14f, muted))
@@ -503,6 +520,15 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 row?.addView(View(this), LinearLayout.LayoutParams(0, dp(100), 1f))
             }
         }
+        searchApps.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(value: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(value: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = value?.toString()?.trim()?.lowercase(Locale("ar")).orEmpty()
+                appTiles.forEach { (label, tile) -> tile.visibility = if (label.lowercase(Locale("ar")).contains(query)) View.VISIBLE else View.INVISIBLE }
+                appRows.forEach { line -> line.visibility = if ((0 until line.childCount).any { line.getChildAt(it).visibility == View.VISIBLE }) View.VISIBLE else View.GONE }
+            }
+            override fun afterTextChanged(value: android.text.Editable?) {}
+        })
         scroll.addView(appList)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(page)
