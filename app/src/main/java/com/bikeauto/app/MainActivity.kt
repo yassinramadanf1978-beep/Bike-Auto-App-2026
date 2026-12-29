@@ -155,62 +155,46 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun buildDashboard() {
-        val bg = if (darkTheme) Color.rgb(7, 15, 27) else Color.rgb(235, 242, 246)
-        val panel = if (darkTheme) Color.rgb(15, 29, 45) else Color.WHITE
+        val bg = if (darkTheme) Color.rgb(7, 13, 23) else Color.rgb(235, 242, 246)
+        val panel = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
         val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
         val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setBackgroundColor(bg)
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = text("دراجة أوتو", 22f, fg)
-        header.addView(title, LinearLayout.LayoutParams(0, dp(42), 1f))
-        clockText = text("--:--", 17f, fg)
-        header.addView(clockText)
-        batteryText = text("🔋 --%", 13f, muted).apply { setPadding(dp(12), 0, dp(12), 0) }
-        header.addView(batteryText)
-        gpsText = text("GPS غير جاهز", 13f, Color.rgb(255, 170, 70))
-        header.addView(gpsText)
-        root.addView(header)
 
-        val columns = LinearLayout(this).apply {
+        // Android Auto-inspired top status bar.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleBlock.addView(text("دراجة أوتو", 19f, fg))
+        titleBlock.addView(text("لوحة القيادة", 10f, muted))
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, dp(46), 1f))
+        gpsText = text("● جارٍ تحديد الموقع", 12f, Color.rgb(255, 190, 80))
+        header.addView(gpsText)
+        batteryText = text("🔋 --%", 12f, muted).apply { setPadding(dp(14), 0, dp(14), 0) }
+        header.addView(batteryText)
+        clockText = text("--:--", 16f, fg)
+        header.addView(clockText)
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
+
+        // Main split-screen: large navigation map and compact right dashboard.
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.FILL
         }
-        // Left: music, phone and shortcuts.
-        val left = panelColumn(panel)
-        left.addView(text("الموسيقى والهاتف", 17f, fg))
-        mediaStatus = text("اختر ملفاتك الموسيقية", 11f, muted)
-        left.addView(mediaStatus)
-        val musicControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        musicControls.addView(action("⏮", accent) { playTrack(musicIndex - 1) }, weightParams())
-        musicControls.addView(action("⏯", accent) { toggleMusic() }, weightParams())
-        musicControls.addView(action("⏭", accent) { playTrack(musicIndex + 1) }, weightParams())
-        left.addView(musicControls)
-        left.addView(action("اختيار الموسيقى", Color.rgb(47, 72, 94)) { chooseMusic() })
-        left.addView(action("عكس شاشة الهاتف عبر USB", Color.rgb(47, 72, 94)) { requestUsbScreenShare() })
-        left.addView(action("إعادة استقبال USB", Color.rgb(47, 72, 94)) { restartUsbReceiver() })
-        mirrorPreview = ImageView(this).apply {
-            setBackgroundColor(Color.rgb(3, 8, 14))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = View.GONE
-        }
-        left.addView(mirrorPreview, LinearLayout.LayoutParams(-1, 0, 1f))
-        left.addView(text("الاختصارات", 14f, muted))
-        val shortcutScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        shortcutsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        shortcutScroll.addView(shortcutsRow)
-        left.addView(shortcutScroll)
-        left.addView(action("＋ إضافة اختصار", Color.rgb(47, 72, 94)) { chooseShortcut() })
-        rebuildShortcuts(fg)
 
-        // Center: map.
-        val center = panelColumn(panel)
-        center.addView(text("الخريطة والمسار", 17f, fg))
+        val mapPanel = panelColumn(panel)
+        mapPanel.addView(text("الخريطة والتنقل", 15f, fg))
         mapView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -224,50 +208,113 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             setBackgroundColor(bg)
             loadUrl("file:///android_asset/map.html")
         }
-        center.addView(mapView, LinearLayout.LayoutParams(-1, 0, 1f))
-        val mapButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        mapPanel.addView(mapView, LinearLayout.LayoutParams(-1, 0, 1f))
+        val mapButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
         mapButtons.addView(action("موقعي", Color.rgb(45, 91, 105)) {
             val l = lastLocation
             if (l != null) mapView.evaluateJavascript("window.goToLocation(${l.latitude},${l.longitude})", null)
         }, weightParams())
-        mapButtons.addView(action("السعودية", Color.rgb(45, 91, 105)) { mapView.evaluateJavascript("window.goToCountry('ksa')", null) }, weightParams())
-        mapButtons.addView(action("مصر", Color.rgb(45, 91, 105)) { mapView.evaluateJavascript("window.goToCountry('egypt')", null) }, weightParams())
-        center.addView(mapButtons)
+        mapButtons.addView(action("السعودية", Color.rgb(45, 91, 105)) {
+            mapView.evaluateJavascript("window.goToCountry('ksa')", null)
+        }, weightParams())
+        mapPanel.addView(mapButtons)
 
-        // Right: trip controls and statistics.
-        val right = panelColumn(panel)
-        right.addView(text("الرحلة", 18f, fg))
+        val side = panelColumn(panel)
+        side.addView(text("السرعة والرحلة", 15f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
-        right.addView(speedGauge, LinearLayout.LayoutParams(-1, 0, 1.1f))
-        right.addView(text("كم/س", 13f, muted))
-        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        distanceText = text("0.00 كم", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
-        maxText = text("0 كم/س", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
-        averageText = text("0 كم/س", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
-        caloriesText = text("0 سعرة", 13f, muted)
-        stats.addView(statCell("المسافة", distanceText), weightParams())
-        stats.addView(statCell("أعلى سرعة", maxText), weightParams())
-        stats.addView(statCell("المتوسط", averageText), weightParams())
-        right.addView(stats)
-        right.addView(caloriesText)
-        durationText = text("00:00:00", 17f, fg)
-        right.addView(durationText)
-        val tripButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(132)))
+        side.addView(text("كم/س", 12f, muted))
+        val statsGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val statsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val statsBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        distanceText = text("0.00 كم", 16f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        maxText = text("0 كم/س", 16f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        averageText = text("0 كم/س", 16f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        caloriesText = text("0 سعرة", 14f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        statsTop.addView(statCell("المسافة", distanceText), LinearLayout.LayoutParams(0, dp(48), 1f))
+        statsTop.addView(statCell("أعلى سرعة", maxText), LinearLayout.LayoutParams(0, dp(48), 1f))
+        statsBottom.addView(statCell("متوسط السرعة", averageText), LinearLayout.LayoutParams(0, dp(48), 1f))
+        statsBottom.addView(statCell("السعرات التقريبية", caloriesText), LinearLayout.LayoutParams(0, dp(48), 1f))
+        statsGrid.addView(statsTop)
+        statsGrid.addView(statsBottom)
+        side.addView(statsGrid)
+        durationText = text("مدة الرحلة 00:00:00", 13f, muted)
+        side.addView(durationText)
+        val tripButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
         tripButtons.addView(action("بدء", Color.rgb(22, 145, 99)) { startTrip() }, weightParams())
         tripButtons.addView(action("إيقاف", Color.rgb(170, 91, 48)) { stopTrip() }, weightParams())
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
-        right.addView(tripButtons)
-        right.addView(action("سجل الرحلات", Color.rgb(47, 72, 94)) { showHistory() })
-        right.addView(action("الإعدادات", Color.rgb(47, 72, 94)) { showSettings() })
-        compassText = text("الاتجاه: --°", 12f, muted)
-        right.addView(compassText)
-        right.addView(action("زر الطوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
+        side.addView(tripButtons)
 
-        columns.addView(left, LinearLayout.LayoutParams(0, -1, 1.05f))
-        columns.addView(center, LinearLayout.LayoutParams(0, -1, 1.8f))
-        columns.addView(right, LinearLayout.LayoutParams(0, -1, 1.25f))
-        root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
+        val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(43, 61, 79) else Color.LTGRAY) }
+        side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+        side.addView(text("الموسيقى", 14f, fg))
+        mediaStatus = text("اختر ملفاتك الموسيقية", 11f, muted)
+        side.addView(mediaStatus)
+        val musicControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        musicControls.addView(action("⏮", accent) { playTrack(musicIndex - 1) }, weightParams())
+        musicControls.addView(action("⏯", accent) { toggleMusic() }, weightParams())
+        musicControls.addView(action("⏭", accent) { playTrack(musicIndex + 1) }, weightParams())
+        side.addView(musicControls)
+        val mediaActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        mediaActions.addView(action("اختيار الموسيقى", Color.rgb(47, 72, 94)) { chooseMusic() }, weightParams())
+        mediaActions.addView(action("عكس الهاتف", Color.rgb(47, 72, 94)) { requestUsbScreenShare() }, weightParams())
+        side.addView(mediaActions)
+        mirrorPreview = ImageView(this).apply {
+            setBackgroundColor(Color.rgb(3, 8, 14))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+        }
+        side.addView(mirrorPreview, LinearLayout.LayoutParams(-1, dp(64)))
+        side.addView(action("الإعدادات", Color.rgb(47, 72, 94)) { showSettings() })
+        side.addView(action("سجل الرحلات", Color.rgb(47, 72, 94)) { showHistory() })
+        side.addView(action("بوصلة: --°", Color.rgb(47, 72, 94)) {
+            Toast.makeText(this, "الاتجاه: ${heading.roundToInt()}°", Toast.LENGTH_SHORT).show()
+        })
+        side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
+
+        content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 2.25f))
+        content.addView(side, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // Bottom app dock, similar to Android Auto's app/task bar.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(12, 23, 36) else Color.rgb(220, 230, 236))
+                cornerRadius = dp(16).toFloat()
+            }
+        }
+        dock.addView(text("التطبيقات", 12f, muted), LinearLayout.LayoutParams(dp(76), dp(54)))
+        val shortcutScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        shortcutsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        shortcutScroll.addView(shortcutsRow)
+        dock.addView(shortcutScroll, LinearLayout.LayoutParams(0, dp(58), 1f))
+        dock.addView(action("＋", Color.rgb(47, 72, 94)) { chooseShortcut() }, LinearLayout.LayoutParams(dp(54), dp(48)))
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(64)))
+
         setContentView(root)
+        rebuildShortcuts(fg)
         updateTripLabels()
     }
 
