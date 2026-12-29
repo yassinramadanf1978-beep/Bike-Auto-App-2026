@@ -17,6 +17,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
 import java.util.Locale
 
 class MainActivity : Activity(), LocationListener {
@@ -26,6 +31,8 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var durationText: TextView
     private lateinit var clockText: TextView
     private lateinit var gpsStatusText: TextView
+    private lateinit var mapView: MapView
+    private var lastGpsPoint: GeoPoint? = null
     private var lastLocation: Location? = null
     private var distanceMeters = 0f
     private var startedAt = 0L
@@ -88,8 +95,35 @@ class MainActivity : Activity(), LocationListener {
         root.addView(actionButton("اختيار ملف موسيقى", Color.rgb(45, 58, 75)) { chooseMusic() })
         gpsStatusText = label("جارٍ انتظار إشارة GPS…", 13f, Color.rgb(255, 190, 80))
         root.addView(gpsStatusText)
+
+        Configuration.getInstance().userAgentValue = packageName
+        mapView = MapView(this).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            setMultiTouchControls(true)
+            controller.setZoom(5.5)
+            controller.setCenter(GeoPoint(24.0, 45.0))
+        }
+        root.addView(mapView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(230)))
+        val mapModes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        mapModes.addView(actionButton("خريطة عادية", Color.rgb(45, 95, 125)) {
+            mapView.setTileSource(TileSourceFactory.MAPNIK)
+        })
+        mapModes.addView(actionButton("قمر صناعي", Color.rgb(75, 85, 105)) {
+            mapView.setTileSource(XYTileSource(
+                "EsriWorldImagery", 0, 19, 256, ".jpg",
+                arrayOf("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/")
+            ))
+        })
+        mapModes.addView(actionButton("موقعي", Color.rgb(27, 145, 95)) {
+            lastGpsPoint?.let { mapView.controller.animateTo(it) }
+                ?: Toast.makeText(this, "انتظر حتى يلتقط GPS موقعك", Toast.LENGTH_SHORT).show()
+        })
+        root.addView(mapModes)
+        root.addView(label("الخريطة تحتاج إنترنت لتحميل المناطق الجديدة؛ المناطق التي تم تحميلها قد تبقى في الذاكرة المؤقتة.", 11f, Color.LTGRAY))
         setContentView(root)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun actionButton(text: String, color: Int, action: () -> Unit) = Button(this).apply {
         this.text = text
@@ -127,6 +161,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        lastGpsPoint = GeoPoint(location.latitude, location.longitude)
         gpsStatusText.text = "GPS متصل"
         gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
         val speed = if (location.hasSpeed() && location.accuracy <= 50f) location.speed * 3.6f else 0f
@@ -164,7 +199,16 @@ class MainActivity : Activity(), LocationListener {
             try { startActivity(play) } catch (_: Exception) { Toast.makeText(this, "تعذر فتح ملف الصوت.", Toast.LENGTH_SHORT).show() }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        if (::mapView.isInitialized) mapView.onResume()
+    }
+    override fun onPause() {
+        if (::mapView.isInitialized) mapView.onPause()
+        super.onPause()
+    }
     override fun onDestroy() {
+        if (::mapView.isInitialized) mapView.onDetach()
         handler.removeCallbacks(ticker)
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         super.onDestroy()
