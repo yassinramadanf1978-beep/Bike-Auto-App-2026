@@ -457,6 +457,20 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             }
         }
         page.addView(searchApps, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(6) })
+        val apps = launcherApps()
+        val favoriteApps = apps.filter { savedShortcuts.contains(it.packageName) }
+        if (favoriteApps.isNotEmpty()) {
+            page.addView(text("اختصاراتي", 13f, muted))
+            val favoritesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            favoriteApps.forEach { info ->
+                val label = packageManager.getApplicationLabel(info).toString()
+                val favorite = action(label, Color.rgb(39, 82, 105)) {
+                    packageManager.getLaunchIntentForPackage(info.packageName)?.let { startActivity(it) }
+                }
+                favoritesRow.addView(favorite, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
+            }
+            page.addView(favoritesRow, LinearLayout.LayoutParams(-1, dp(50)))
+        }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -465,7 +479,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(8))
         }
-        val apps = launcherApps()
         val appTiles = mutableListOf<Pair<String, View>>()
         val appRows = mutableListOf<LinearLayout>()
         val columns = 3
@@ -628,7 +641,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 val pkg = apps[which].packageName
                 if (!savedShortcuts.contains(pkg)) savedShortcuts.add(pkg)
                 saveData()
-                Toast.makeText(this, "التطبيق ظاهر بالفعل في قائمة التطبيقات", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تمت إضافة الاختصار إلى قائمة اختصاراتي", Toast.LENGTH_SHORT).show()
+                if (appsPageOpen) showAllAppsPage()
             }.setNegativeButton("إلغاء", null).show()
     }
 
