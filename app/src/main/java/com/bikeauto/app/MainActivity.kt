@@ -530,7 +530,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         } else {
             val remainder = apps.size % columns
             if (remainder != 0) repeat(columns - remainder) {
-                row?.addView(View(this), LinearLayout.LayoutParams(0, dp(100), 1f))
+                row?.addView(View(this).apply { visibility = View.INVISIBLE }, LinearLayout.LayoutParams(0, dp(100), 1f))
             }
         }
         searchApps.addTextChangedListener(object : android.text.TextWatcher {
