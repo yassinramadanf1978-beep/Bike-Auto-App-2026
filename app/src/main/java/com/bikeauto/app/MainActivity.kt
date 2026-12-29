@@ -266,7 +266,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         mapPanel.addView(navStatusText, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(5) })
         val side = panelColumn(panel)
         side.setPadding(dp(10), dp(8), dp(10), dp(8))
-        side.layoutParams = ScrollView.LayoutParams(-1, -2)
+        side.layoutParams = android.widget.FrameLayout.LayoutParams(-1, -2)
         side.addView(text("عداد الدراجة", 17f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
         side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(180)))
