@@ -2,274 +2,355 @@ package com.bikeauto.app
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
+import android.app.AlertDialog
+import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.BitmapFactory
-import android.widget.ImageView
-import java.net.NetworkInterface
-import java.net.Inet4Address
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.MediaPlayer
+import android.media.ToneGenerator
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import android.media.projection.MediaProjectionManager
-import android.media.MediaPlayer
-import android.net.Uri
+import android.view.WindowManager
+import android.widget.*
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebChromeClient
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
-class MainActivity : Activity(), LocationListener {
+class MainActivity : Activity(), LocationListener, SensorEventListener {
+    private val prefs by lazy { getSharedPreferences("bike_auto_data", MODE_PRIVATE) }
     private lateinit var locationManager: LocationManager
-    private lateinit var speedText: TextView
+    private lateinit var speedGauge: GaugeView
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
+    private lateinit var averageText: TextView
+    private lateinit var maxText: TextView
+    private lateinit var caloriesText: TextView
     private lateinit var clockText: TextView
-    private lateinit var gpsStatusText: TextView
-    private lateinit var mirrorPreview: ImageView
-    private lateinit var mirrorStatusText: TextView
-    private var mirrorReceiver: MirrorReceiver? = null
-    private val usbMirrorRequestCode = 71
+    private lateinit var gpsText: TextView
+    private lateinit var batteryText: TextView
+    private lateinit var compassText: TextView
     private lateinit var mapView: WebView
-    private lateinit var shortcutsLayout: LinearLayout
-    private var lastLatitude: Double? = null
-    private var lastLongitude: Double? = null
+    private lateinit var shortcutsRow: LinearLayout
+    private lateinit var mediaStatus: TextView
+    private var mirrorPreview: ImageView? = null
+    private var mirrorReceiver: MirrorReceiver? = null
     private var lastLocation: Location? = null
     private var distanceMeters = 0f
-    private var startedAt = 0L
+    private var maxSpeedKmh = 0f
     private var elapsedBeforeStart = 0L
+    private var startedAt = 0L
     private var running = false
-    private var musicPlayer: MediaPlayer? = null
+    private var autoPaused = false
+    private var slowSince = 0L
+    private var speedLimit = 0f
+    private var alertTone: ToneGenerator? = null
+    private var lastAlertAt = 0L
+    private var darkTheme = true
+    private var accent = Color.rgb(46, 220, 154)
+    private val routePoints = mutableListOf<Pair<Double, Double>>()
     private val musicUris = mutableListOf<Uri>()
     private var musicIndex = 0
+    private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var heading = 0f
     private val ticker = object : Runnable {
         override fun run() {
-            val now = System.currentTimeMillis()
-            clockText.text = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(now)
-            val elapsed = elapsedBeforeStart + if (running) now - startedAt else 0L
-            val seconds = elapsed / 1000
-            durationText.text = String.format(Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
+            updateClockAndTrip()
             handler.postDelayed(this, 1000)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+        restoreData()
+        loadMusic()
         buildDashboard()
         handler.post(ticker)
         mirrorReceiver = MirrorReceiver { bytes ->
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (bitmap != null) runOnUiThread {
-                mirrorPreview.setImageBitmap(bitmap)
-                mirrorPreview.visibility = View.VISIBLE
-                mirrorStatusText.visibility = View.VISIBLE
-                mirrorStatusText.text = "الهاتف متصل عبر USB"
+                mirrorPreview?.setImageBitmap(bitmap)
+                mirrorPreview?.visibility = View.VISIBLE
+                mediaStatus.text = "الهاتف متصل عبر USB"
             }
         }.also { it.start() }
         requestGps()
+        sensorManager.getDefaultSensor(Sensor.TYPE_ORIENTATION)?.also {
+            @Suppress("DEPRECATION")
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    private fun restoreData() {
+        distanceMeters = prefs.getFloat("distance", 0f)
+        maxSpeedKmh = prefs.getFloat("max_speed", 0f)
+        elapsedBeforeStart = prefs.getLong("elapsed", 0L)
+        startedAt = prefs.getLong("started_at", 0L)
+        running = prefs.getBoolean("running", false)
+        autoPaused = prefs.getBoolean("auto_paused", false)
+        speedLimit = prefs.getFloat("speed_limit", 0f)
+        darkTheme = prefs.getBoolean("dark_theme", true)
+        accent = prefs.getInt("accent", Color.rgb(46, 220, 154))
+        val points = try { JSONArray(prefs.getString("route", "[]")) } catch (_: Exception) { JSONArray() }
+        for (i in 0 until points.length()) {
+            val p = points.optJSONObject(i) ?: continue
+            routePoints.add(Pair(p.optDouble("lat"), p.optDouble("lon")))
+        }
+        val shortcuts = try { JSONArray(prefs.getString("shortcuts", "[]")) } catch (_: Exception) { JSONArray() }
+        savedShortcuts.clear()
+        for (i in 0 until shortcuts.length()) savedShortcuts.add(shortcuts.optString(i))
+    }
+
+    private val savedShortcuts = mutableListOf<String>()
+
+    private fun saveData() {
+        val route = JSONArray()
+        routePoints.forEach { (lat, lon) -> route.put(JSONObject().put("lat", lat).put("lon", lon)) }
+        val shortcuts = JSONArray()
+        savedShortcuts.forEach { shortcuts.put(it) }
+        prefs.edit()
+            .putFloat("distance", distanceMeters)
+            .putFloat("max_speed", maxSpeedKmh)
+            .putLong("elapsed", elapsedBeforeStart)
+            .putLong("started_at", startedAt)
+            .putBoolean("running", running)
+            .putBoolean("auto_paused", autoPaused)
+            .putFloat("speed_limit", speedLimit)
+            .putBoolean("dark_theme", darkTheme)
+            .putInt("accent", accent)
+            .putString("route", route.toString())
+            .putString("shortcuts", shortcuts.toString())
+            .apply()
     }
 
     private fun buildDashboard() {
+        val bg = if (darkTheme) Color.rgb(7, 15, 27) else Color.rgb(235, 242, 246)
+        val panel = if (darkTheme) Color.rgb(15, 29, 45) else Color.WHITE
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
+        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(18, 14, 18, 14)
-            setBackgroundColor(Color.rgb(8, 12, 18))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(bg)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        fun label(value: String, size: Float, color: Int = Color.WHITE): TextView =
-            TextView(this).apply { text=value; textSize=size; setTextColor(color); gravity=Gravity.CENTER; setPadding(4,5,4,5) }
-        val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        header.addView(label("دراجة أوتو",22f), LinearLayout.LayoutParams(0,-2,1f))
-        gpsStatusText = label("● GPS",13f,Color.rgb(255,145,65)).apply {
-            setPadding(dp(12),dp(7),dp(12),dp(7))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(35,28,23)); cornerRadius=dp(18).toFloat()
-                setStroke(dp(1),Color.rgb(180,105,45))
-            }
-            setOnClickListener { try { startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) } catch (_:Exception) {} }
-        }
-        header.addView(gpsStatusText)
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = text("دراجة أوتو", 22f, fg)
+        header.addView(title, LinearLayout.LayoutParams(0, dp(42), 1f))
+        clockText = text("--:--", 17f, fg)
+        header.addView(clockText)
+        batteryText = text("🔋 --%", 13f, muted).apply { setPadding(dp(12), 0, dp(12), 0) }
+        header.addView(batteryText)
+        gpsText = text("GPS غير جاهز", 13f, Color.rgb(255, 170, 70))
+        header.addView(gpsText)
         root.addView(header)
 
-        speedText = label("0.0",54f)
-        speedText.background = android.graphics.drawable.GradientDrawable().apply {
-            shape=android.graphics.drawable.GradientDrawable.OVAL
-            setColor(Color.rgb(17,25,35))
-            setStroke(dp(4),Color.rgb(32,190,139))
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.FILL
         }
-        speedText.gravity=Gravity.CENTER
-        speedText.layoutParams=LinearLayout.LayoutParams(dp(190),dp(190)).apply { topMargin=dp(8); bottomMargin=dp(6) }
-        root.addView(speedText)
-        root.addView(label("كم/س",16f,Color.rgb(130,155,175)))
-
-        val stats = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        fun stat(title:String, value:TextView): LinearLayout = LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
-            setPadding(dp(7),dp(7),dp(7),dp(7))
-            addView(label(title,13f,Color.rgb(130,155,175))); addView(value)
+        // Left: music, phone and shortcuts.
+        val left = panelColumn(panel)
+        left.addView(text("الموسيقى والهاتف", 17f, fg))
+        mediaStatus = text("اختر ملفاتك الموسيقية", 11f, muted)
+        left.addView(mediaStatus)
+        val musicControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        musicControls.addView(action("⏮", accent) { playTrack(musicIndex - 1) }, weightParams())
+        musicControls.addView(action("⏯", accent) { toggleMusic() }, weightParams())
+        musicControls.addView(action("⏭", accent) { playTrack(musicIndex + 1) }, weightParams())
+        left.addView(musicControls)
+        left.addView(action("اختيار الموسيقى", Color.rgb(47, 72, 94)) { chooseMusic() })
+        left.addView(action("عكس شاشة الهاتف عبر USB", Color.rgb(47, 72, 94)) { requestUsbScreenShare() })
+        mirrorPreview = ImageView(this).apply {
+            setBackgroundColor(Color.rgb(3, 8, 14))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
         }
-        distanceText=label("0.00 كم",19f)
-        durationText=label("00:00:00",19f)
-        clockText=label("--:--",19f)
-        stats.addView(stat("المسافة",distanceText),LinearLayout.LayoutParams(0,-2,1f))
-        stats.addView(stat("مدة الرحلة",durationText),LinearLayout.LayoutParams(0,-2,1f))
-        stats.addView(stat("الوقت",clockText),LinearLayout.LayoutParams(0,-2,1f))
-        root.addView(stats)
-        root.addView(label(java.text.SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(System.currentTimeMillis()),12f,Color.LTGRAY))
+        left.addView(mirrorPreview, LinearLayout.LayoutParams(-1, 0, 1f))
+        left.addView(text("الاختصارات", 14f, muted))
+        val shortcutScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        shortcutsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        shortcutScroll.addView(shortcutsRow)
+        left.addView(shortcutScroll)
+        left.addView(action("＋ إضافة اختصار", Color.rgb(47, 72, 94)) { chooseShortcut() })
+        rebuildShortcuts(fg)
 
-        val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        controls.addView(actionButton("بدء",Color.rgb(20,135,93)){startTrip()})
-        controls.addView(actionButton("إيقاف",Color.rgb(170,91,42)){stopTrip()})
-        controls.addView(actionButton("تصفير",Color.rgb(55,70,88)){resetTrip()})
-        root.addView(controls)
-
-        root.addView(label("عكس شاشة الهاتف عبر USB",16f))
-        mirrorStatusText=label("وصّل الهاتف والتابلت بكابل USB-C وفعّل ربط USB عند الحاجة",11f,Color.LTGRAY)
-        root.addView(mirrorStatusText)
-        val mirrorActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        mirrorActions.addView(actionButton("إرسال شاشة الهاتف", Color.rgb(0,125,170)) { requestUsbScreenShare() })
-        mirrorActions.addView(actionButton("إعادة استقبال USB", Color.rgb(45,70,90)) { restartUsbReceiver() })
-        root.addView(mirrorActions)
-        mirrorPreview=ImageView(this).apply {
-            setBackgroundColor(Color.rgb(4,7,10)); scaleType=ImageView.ScaleType.FIT_CENTER
-            visibility=View.GONE
+        // Center: map.
+        val center = panelColumn(panel)
+        center.addView(text("الخريطة والمسار", 17f, fg))
+        mapView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = true
+            webViewClient = WebViewClient()
+            setBackgroundColor(bg)
+            loadUrl("file:///android_asset/map.html")
         }
-        root.addView(mirrorPreview,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(150)))
+        center.addView(mapView, LinearLayout.LayoutParams(-1, 0, 1f))
+        val mapButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        mapButtons.addView(action("موقعي", Color.rgb(45, 91, 105)) {
+            val l = lastLocation
+            if (l != null) mapView.evaluateJavascript("window.goToLocation(${l.latitude},${l.longitude})", null)
+        }, weightParams())
+        mapButtons.addView(action("السعودية", Color.rgb(45, 91, 105)) { mapView.evaluateJavascript("window.goToCountry('ksa')", null) }, weightParams())
+        mapButtons.addView(action("مصر", Color.rgb(45, 91, 105)) { mapView.evaluateJavascript("window.goToCountry('egypt')", null) }, weightParams())
+        center.addView(mapButtons)
 
-        root.addView(label("الصوت",14f,Color.rgb(145,165,185)))
-        val audio=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        audio.addView(actionButton("السابق",Color.rgb(42,56,72)){playPrevious()})
-        audio.addView(actionButton("تشغيل / إيقاف",Color.rgb(28,125,100)){toggleMusic()})
-        audio.addView(actionButton("التالي",Color.rgb(42,56,72)){playNext()})
-        root.addView(audio)
-        root.addView(actionButton("اختيار ملف موسيقي",Color.rgb(35,48,64)){chooseMusic()})
+        // Right: trip controls and statistics.
+        val right = panelColumn(panel)
+        right.addView(text("الرحلة", 18f, fg))
+        speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
+        right.addView(speedGauge, LinearLayout.LayoutParams(-1, 0, 1.1f))
+        right.addView(text("كم/س", 13f, muted))
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        distanceText = text("0.00 كم", 15f, fg)
+        maxText = text("0 كم/س", 15f, fg)
+        averageText = text("0 كم/س", 15f, fg)
+        caloriesText = text("0 سعرة", 13f, muted)
+        stats.addView(statCell("المسافة", distanceText), weightParams())
+        stats.addView(statCell("أعلى سرعة", maxText), weightParams())
+        stats.addView(statCell("المتوسط", averageText), weightParams())
+        right.addView(stats)
+        right.addView(caloriesText)
+        durationText = text("00:00:00", 17f, fg)
+        right.addView(durationText)
+        val tripButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        tripButtons.addView(action("بدء", Color.rgb(22, 145, 99)) { startTrip() }, weightParams())
+        tripButtons.addView(action("إيقاف", Color.rgb(170, 91, 48)) { stopTrip() }, weightParams())
+        tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
+        right.addView(tripButtons)
+        right.addView(action("سجل الرحلات", Color.rgb(47, 72, 94)) { showHistory() })
+        right.addView(action("الإعدادات", Color.rgb(47, 72, 94)) { showSettings() })
+        compassText = text("الاتجاه: --°", 12f, muted)
+        right.addView(compassText)
+        right.addView(action("زر الطوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
-        shortcutsLayout=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        shortcutsLayout.addView(actionButton("الخرائط",Color.rgb(38,75,95)){mapView.requestFocus(); mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
-        shortcutsLayout.addView(actionButton("الإعدادات",Color.rgb(48,58,75)){try{startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}catch(_:Exception){}})
-        shortcutsLayout.addView(actionButton("＋ إضافة",Color.rgb(65,75,95)){chooseShortcut()})
-        root.addView(shortcutsLayout)
-
-        mapView=WebView(this).apply {
-            settings.javaScriptEnabled=true; settings.domStorageEnabled=true; settings.allowFileAccess=true
-            webViewClient=WebViewClient(); webChromeClient=WebChromeClient()
-            setBackgroundColor(Color.rgb(8,12,18)); loadUrl("file:///android_asset/map.html")
-        }
-        root.addView(label("الخريطة",15f))
-        root.addView(mapView,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(240)))
-        val mapModes=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        mapModes.addView(actionButton("ليلي",Color.rgb(42,55,75)){mapView.evaluateJavascript("window.setMapMode('normal')",null)})
-        mapModes.addView(actionButton("قمر صناعي",Color.rgb(55,65,82)){mapView.evaluateJavascript("window.setMapMode('satellite')",null)})
-        mapModes.addView(actionButton("3D",Color.rgb(65,55,105)){mapView.evaluateJavascript("window.setMapMode('3d')",null)})
-        mapModes.addView(actionButton("السعودية",Color.rgb(45,65,82)){mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
-        mapModes.addView(actionButton("مصر",Color.rgb(45,65,82)){mapView.evaluateJavascript("window.goToCountry('egypt')",null)})
-        root.addView(mapModes)
+        columns.addView(left, LinearLayout.LayoutParams(0, -1, 1.05f))
+        columns.addView(center, LinearLayout.LayoutParams(0, -1, 1.8f))
+        columns.addView(right, LinearLayout.LayoutParams(0, -1, 1.25f))
+        root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        updateTripLabels()
+    }
+
+    private fun panelColumn(color: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(18).toFloat()
+        }
+        val lp = LinearLayout.LayoutParams(0, -1)
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+        layoutParams = lp
+    }
+
+    private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(color)
+        gravity = Gravity.CENTER
+        setPadding(dp(3), dp(3), dp(3), dp(3))
+    }
+
+    private fun action(label: String, color: Int, callback: () -> Unit) = Button(this).apply {
+        text = label
+        textSize = 12f
+        setTextColor(Color.WHITE)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(15).toFloat()
+        }
+        setPadding(dp(4), dp(2), dp(4), dp(2))
+        setOnClickListener { callback() }
+    }
+
+    private fun weightParams() = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+        setMargins(dp(2), dp(2), dp(2), dp(2))
+    }
+
+    private fun statCell(title: String, value: TextView) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(text(title, 10f, Color.LTGRAY))
+        addView(value)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun rebuildShortcuts(fg: Int = Color.WHITE) {
+        if (!::shortcutsRow.isInitialized) return
+        shortcutsRow.removeAllViews()
+        savedShortcuts.forEach { pkg ->
+            val info = try { packageManager.getApplicationInfo(pkg, 0) } catch (_: Exception) { null }
+            if (info != null) {
+                val label = packageManager.getApplicationLabel(info).toString()
+                shortcutsRow.addView(action(label, Color.rgb(48, 78, 94)) {
+                    packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                })
+            }
+        }
     }
 
     private fun chooseShortcut() {
-        try {
-            val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-                .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
-                .sortedBy { packageManager.getApplicationLabel(it).toString() }
-            if (apps.isEmpty()) return
-            val names = apps.map { packageManager.getApplicationLabel(it).toString() }.toTypedArray()
-            android.app.AlertDialog.Builder(this)
-                .setTitle("اختر تطبيقاً لإضافته")
-                .setItems(names) { _, which ->
-                    val app = apps[which]
-                    val launch = packageManager.getLaunchIntentForPackage(app.packageName)
-                    if (launch != null) {
-                        val title = names[which]
-                        shortcutsLayout.addView(actionButton(title, Color.rgb(47,78,91)) {
-                            try { startActivity(launch) } catch (_: Exception) {}
-                        }, shortcutsLayout.childCount - 1)
-                    }
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذر عرض التطبيقات المتاحة.", Toast.LENGTH_SHORT).show()
-        }
+        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+            .sortedBy { packageManager.getApplicationLabel(it).toString() }
+        val labels = apps.map { packageManager.getApplicationLabel(it).toString() }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("اختر تطبيقاً")
+            .setItems(labels) { _, which ->
+                val pkg = apps[which].packageName
+                if (!savedShortcuts.contains(pkg)) savedShortcuts.add(pkg)
+                saveData()
+                rebuildShortcuts()
+            }.setNegativeButton("إلغاء", null).show()
     }
 
-
-    private fun restartUsbReceiver() {
-        mirrorReceiver?.stopReceiver()
-        mirrorReceiver = MirrorReceiver { bytes ->
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            if (bitmap != null) runOnUiThread {
-                mirrorPreview.setImageBitmap(bitmap)
-                mirrorPreview.visibility = View.VISIBLE
-                mirrorStatusText.text = "الهاتف متصل عبر USB"
-            }
-        }.also { it.start() }
-        Toast.makeText(this, "تم تشغيل استقبال USB فقط", Toast.LENGTH_SHORT).show()
+    private fun updateClockAndTrip() {
+        if (!::clockText.isInitialized) return
+        clockText.text = SimpleDateFormat("EEE d MMM  HH:mm", Locale("ar")).format(Date())
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        if (level >= 0 && scale > 0) batteryText.text = "🔋 ${(level * 100f / scale).roundToInt()}%"
+        val elapsed = currentElapsed()
+        val secs = elapsed / 1000
+        durationText.text = String.format(Locale.getDefault(), "%02d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60)
+        updateTripLabels()
     }
 
-    private fun requestUsbScreenShare() {
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            var hasUsb = false
-            while (interfaces.hasMoreElements()) {
-                val name = interfaces.nextElement().name.lowercase()
-                if (name.contains("usb") || name.contains("rndis")) { hasUsb = true; break }
-            }
-            if (!hasUsb) {
-                Toast.makeText(this, "وصّل كابل USB-C وفعّل «ربط USB» من إعدادات الهاتف، ثم أعد المحاولة.", Toast.LENGTH_LONG).show()
-                try { startActivity(Intent("android.settings.TETHER_SETTINGS")) } catch (_: Exception) {}
-                return
-            }
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            startActivityForResult(manager.createScreenCaptureIntent(), usbMirrorRequestCode)
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذر بدء مشاركة الشاشة عبر USB.", Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun currentElapsed() = elapsedBeforeStart + if (running) (System.currentTimeMillis() - startedAt).coerceAtLeast(0L) else 0L
 
-    private fun localIpAddress(): String {
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val addresses = interfaces.nextElement().inetAddresses
-                while (addresses.hasMoreElements()) {
-                    val address = addresses.nextElement()
-                    if (!address.isLoopbackAddress && address is Inet4Address && address.isSiteLocalAddress) {
-                        return address.hostAddress ?: "غير معروف"
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-        return "اتصل بشبكة Wi-Fi"
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun actionButton(text: String, color: Int, action: () -> Unit) = Button(this).apply {
-        this.text = text
-        setTextColor(Color.WHITE)
-        setBackgroundTintList(android.content.res.ColorStateList.valueOf(color))
-        setOnClickListener { action() }
+    private fun updateTripLabels() {
+        if (!::distanceText.isInitialized) return
+        distanceText.text = String.format(Locale.getDefault(), "%.2f كم", distanceMeters / 1000f)
+        maxText.text = String.format(Locale.getDefault(), "%.0f كم/س", maxSpeedKmh)
+        val hours = currentElapsed() / 3_600_000f
+        val avg = if (hours > 0f) (distanceMeters / 1000f) / hours else 0f
+        averageText.text = String.format(Locale.getDefault(), "%.1f كم/س", avg)
+        caloriesText.text = "تقديري: ${(currentElapsed() / 60_000f * 5f).roundToInt()} سعرة"
     }
 
     private fun requestGps() {
-        if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            gpsStatusText.text = "فعّل الموقع وGPS من إعدادات الجهاز"
-            gpsStatusText.setTextColor(Color.rgb(255, 110, 90))
-        }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
         } else startGpsUpdates()
@@ -277,146 +358,278 @@ class MainActivity : Activity(), LocationListener {
 
     private fun startGpsUpdates() {
         try {
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
-            gpsStatusText.text = "● GPS"
-            gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذر تشغيل GPS. تأكد من تفعيل الموقع.", Toast.LENGTH_LONG).show()
-        }
+            gpsText.text = "● GPS جاهز"
+            gpsText.setTextColor(Color.rgb(60, 210, 145))
+        } catch (_: Exception) { gpsText.text = "GPS غير متاح" }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startGpsUpdates()
-        else Toast.makeText(this, "يلزم السماح بالموقع لعرض السرعة.", Toast.LENGTH_LONG).show()
+        else gpsText.text = "اسمح بالوصول للموقع"
     }
 
     override fun onLocationChanged(location: Location) {
-        lastLatitude = location.latitude
-        lastLongitude = location.longitude
-        if (::mapView.isInitialized) mapView.evaluateJavascript("window.updateBikeLocation(${location.latitude},${location.longitude})", null)
-        gpsStatusText.text = "● GPS"
-        gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
-
-        val previous = lastLocation
-        val accuracyOk = !location.hasAccuracy() || location.accuracy <= 75f
-        var speedKmh = 0f
-
-        if (accuracyOk && location.hasSpeed() && location.speed > 0.2f) {
-            speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
-        } else if (accuracyOk && previous != null) {
-            // Some devices report hasSpeed=true while returning a zero speed.
-            // Estimate speed from consecutive GPS fixes in that case.
-            val elapsedSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
-            val movedMeters = previous.distanceTo(location)
-            if (elapsedSeconds in 0.5..10.0 && movedMeters in 1f..100f) {
-                speedKmh = ((movedMeters / elapsedSeconds) * 3.6).toFloat()
-            }
-        }
-
-        speedText.text = String.format(Locale.getDefault(), "%.1f", speedKmh)
-
-        if (running && previous != null && accuracyOk) {
-            val delta = previous.distanceTo(location)
-            if (delta in 0f..100f) distanceMeters += delta
-            distanceText.text = String.format(Locale.getDefault(), "%.2f كم", distanceMeters / 1000f)
-        }
         lastLocation = location
+        gpsText.text = "● GPS"
+        val previous = lastLocationForDistance
+        val speed = if (location.hasSpeed() && (!location.hasAccuracy() || location.accuracy < 60f)) location.speed * 3.6f else 0f
+        speedGauge.setSpeed(speed)
+        if (running) {
+            if (speed > maxSpeedKmh) maxSpeedKmh = speed
+            if (speedLimit > 0 && speed > speedLimit && System.currentTimeMillis() - lastAlertAt > 5000) {
+                lastAlertAt = System.currentTimeMillis()
+                speedGauge.setAlert(true)
+                try { alertTone?.release() } catch (_: Exception) {}
+                alertTone = ToneGenerator(AudioManager.STREAM_ALARM, 80).also { it.startTone(ToneGenerator.TONE_PROP_BEEP, 450) }
+            } else speedGauge.setAlert(false)
+            if (previous != null && (!location.hasAccuracy() || location.accuracy < 60f)) {
+                val delta = previous.distanceTo(location)
+                if (delta in 1f..100f) {
+                    distanceMeters += delta
+                    routePoints.add(Pair(location.latitude, location.longitude))
+                    mapView.evaluateJavascript("window.addBikeRoutePoint(${location.latitude},${location.longitude})", null)
+                }
+            }
+            if (speed < 1.5f) {
+                if (slowSince == 0L) slowSince = System.currentTimeMillis()
+                if (!autoPaused && System.currentTimeMillis() - slowSince >= 8000L) {
+                    elapsedBeforeStart += System.currentTimeMillis() - startedAt
+                    running = false
+                    autoPaused = true
+                    Toast.makeText(this, "تم إيقاف الرحلة مؤقتاً تلقائياً", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                slowSince = 0L
+                if (autoPaused && speed >= 2.5f) {
+                    startedAt = System.currentTimeMillis()
+                    running = true
+                    autoPaused = false
+                    Toast.makeText(this, "تم استكمال الرحلة", Toast.LENGTH_SHORT).show()
+                }
+            }
+            saveData()
+            updateTripLabels()
+        }
+        lastLocationForDistance = location
+        if (routePoints.size == 1) mapView.evaluateJavascript("window.addBikeRoutePoint(${location.latitude},${location.longitude})", null)
     }
 
-    override fun onProviderDisabled(provider: String) {
-        if (provider == LocationManager.GPS_PROVIDER) {
-            gpsStatusText.text = "● GPS"
-            gpsStatusText.setTextColor(Color.rgb(255, 110, 90))
-        }
-    }
+    private var lastLocationForDistance: Location? = null
 
-    override fun onProviderEnabled(provider: String) {
-        if (provider == LocationManager.GPS_PROVIDER) {
-            gpsStatusText.text = "● GPS"
-            gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
-        }
-    }
+    override fun onProviderDisabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) gpsText.text = "GPS متوقف" }
+    override fun onProviderEnabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) gpsText.text = "● GPS جاهز" }
 
     private fun startTrip() {
-        if (!running) { startedAt = System.currentTimeMillis(); running = true }
+        if (!running) {
+            startedAt = System.currentTimeMillis()
+            running = true
+            autoPaused = false
+            slowSince = 0L
+            lastLocationForDistance = lastLocation
+            saveData()
+        }
     }
+
     private fun stopTrip() {
-        if (running) { elapsedBeforeStart += System.currentTimeMillis() - startedAt; running = false }
+        if (running) elapsedBeforeStart += System.currentTimeMillis() - startedAt
+        running = false
+        autoPaused = false
+        saveData()
+        updateTripLabels()
     }
+
     private fun resetTrip() {
-        running = false; elapsedBeforeStart = 0L; distanceMeters = 0f; lastLocation = null
-        distanceText.text = "0.00 كم"; durationText.text = "00:00:00"; speedText.text = "0.0"
+        if (distanceMeters > 0 || currentElapsed() > 0) saveTripToHistory()
+        running = false
+        autoPaused = false
+        elapsedBeforeStart = 0L
+        startedAt = 0L
+        distanceMeters = 0f
+        maxSpeedKmh = 0f
+        routePoints.clear()
+        lastLocationForDistance = lastLocation
+        mapView.evaluateJavascript("window.clearBikeRoute()", null)
+        speedGauge.setSpeed(0f)
+        saveData()
+        updateTripLabels()
     }
+
+    private fun saveTripToHistory() {
+        val history = try { JSONArray(prefs.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
+        val trip = JSONObject()
+            .put("date", System.currentTimeMillis())
+            .put("distance", distanceMeters)
+            .put("duration", currentElapsed())
+            .put("maxSpeed", maxSpeedKmh)
+        history.put(trip)
+        prefs.edit().putString("history", history.toString()).apply()
+    }
+
+    private fun showHistory() {
+        val history = try { JSONArray(prefs.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
+        if (history.length() == 0) {
+            AlertDialog.Builder(this).setTitle("سجل الرحلات").setMessage("لا توجد رحلات محفوظة بعد.")
+                .setPositiveButton("حسناً", null).show()
+            return
+        }
+        val lines = (history.length() - 1 downTo 0).map { i ->
+            val t = history.getJSONObject(i)
+            val date = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(t.optLong("date")))
+            val km = t.optDouble("distance") / 1000.0
+            val secs = t.optLong("duration") / 1000
+            "$date\nالمسافة: ${String.format(Locale.getDefault(), "%.2f", km)} كم | المدة: ${secs / 60} د | أعلى سرعة: ${t.optDouble("maxSpeed").roundToInt()} كم/س"
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("سجل الرحلات").setItems(lines, null)
+            .setPositiveButton("حسناً", null).setNeutralButton("مسح السجل") { _, _ ->
+                prefs.edit().putString("history", "[]").apply()
+            }.show()
+    }
+
+    private fun showSettings() {
+        val options = arrayOf("تحديد حد تنبيه السرعة", "تغيير لون العداد", "الوضع النهاري / الليلي")
+        AlertDialog.Builder(this).setTitle("إعدادات دراجة أوتو").setItems(options) { _, which ->
+            when (which) {
+                0 -> {
+                    val input = EditText(this).apply {
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                        hint = "مثلاً 25 كم/س"
+                        setText(if (speedLimit > 0) speedLimit.roundToInt().toString() else "")
+                    }
+                    AlertDialog.Builder(this).setTitle("حد تنبيه السرعة").setView(input)
+                        .setPositiveButton("حفظ") { _, _ ->
+                            speedLimit = input.text.toString().toFloatOrNull() ?: 0f
+                            saveData()
+                        }.setNegativeButton("إلغاء", null).show()
+                }
+                1 -> {
+                    val names = arrayOf("أخضر", "أزرق", "أحمر")
+                    val colors = intArrayOf(Color.rgb(46,220,154), Color.rgb(65,160,255), Color.rgb(255,90,90))
+                    AlertDialog.Builder(this).setTitle("لون العداد").setItems(names) { _, c ->
+                        accent = colors[c]; speedGauge.setColors(accent, if (darkTheme) Color.WHITE else Color.DKGRAY); saveData()
+                    }.show()
+                }
+                2 -> {
+                    darkTheme = !darkTheme
+                    saveData()
+                    Toast.makeText(this, "سيظهر الوضع الجديد عند إعادة فتح التطبيق", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.show()
+    }
+
+    private fun prepareEmergencyMessage() {
+        val loc = lastLocation
+        if (loc == null) {
+            Toast.makeText(this, "انتظر حتى يحدد GPS موقعك أولاً", Toast.LENGTH_LONG).show()
+            return
+        }
+        val body = "أحتاج إلى المساعدة. موقعي: https://maps.google.com/?q=${loc.latitude},${loc.longitude}"
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", body)
+        try { startActivity(intent) } catch (_: Exception) {
+            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
+            startActivity(Intent.createChooser(share, "مشاركة رسالة الطوارئ"))
+        }
+    }
+
     private fun chooseMusic() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = "audio/*"; addCategory(Intent.CATEGORY_OPENABLE); putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            type = "audio/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
-        try { startActivityForResult(intent, 20) } catch (_: Exception) {
-            Toast.makeText(this, "لا يوجد تطبيق لاختيار ملفات الصوت.", Toast.LENGTH_SHORT).show()
-        }
+        startActivityForResult(intent, 20)
     }
+
+    private fun loadMusic() {
+        val saved = try { JSONArray(prefs.getString("music_uris", "[]")) } catch (_: Exception) { JSONArray() }
+        for (i in 0 until saved.length()) try { musicUris.add(Uri.parse(saved.getString(i))) } catch (_: Exception) {}
+        musicIndex = prefs.getInt("music_index", 0).coerceAtLeast(0)
+    }
+
+    private fun saveMusic() {
+        val arr = JSONArray()
+        musicUris.forEach { arr.put(it.toString()) }
+        prefs.edit().putString("music_uris", arr.toString()).putInt("music_index", musicIndex).apply()
+    }
+
     private fun playTrack(index: Int) {
         if (musicUris.isEmpty()) { chooseMusic(); return }
         musicIndex = ((index % musicUris.size) + musicUris.size) % musicUris.size
         try {
-            musicPlayer?.release()
-            musicPlayer = MediaPlayer().apply {
+            player?.release()
+            player = MediaPlayer().apply {
                 setDataSource(this@MainActivity, musicUris[musicIndex])
-                setOnPreparedListener { it.start() }
-                setOnCompletionListener { playNext() }
-                setOnErrorListener { _, _, _ -> Toast.makeText(this@MainActivity,"تعذر تشغيل الملف الصوتي",Toast.LENGTH_SHORT).show(); true }
+                setOnPreparedListener { it.start(); mediaStatus.text = "تشغيل الملف ${musicIndex + 1} من ${musicUris.size}" }
+                setOnCompletionListener { playTrack(musicIndex + 1) }
+                setOnErrorListener { _, _, _ -> mediaStatus.text = "تعذر تشغيل الملف"; true }
                 prepareAsync()
             }
-        } catch (_: Exception) { Toast.makeText(this, "تعذر فتح الملف الصوتي.", Toast.LENGTH_SHORT).show() }
+            saveMusic()
+        } catch (_: Exception) { mediaStatus.text = "تعذر فتح الملف؛ اختره من جديد" }
     }
+
     private fun toggleMusic() {
-        val player = musicPlayer
-        if (player == null) { playTrack(musicIndex); return }
-        try { if (player.isPlaying) player.pause() else player.start() } catch (_: Exception) {}
+        val p = player
+        if (p == null) { playTrack(musicIndex); return }
+        try { if (p.isPlaying) p.pause() else p.start() } catch (_: Exception) {}
     }
-    private fun playPrevious() { if (musicUris.isNotEmpty()) playTrack(musicIndex - 1) else chooseMusic() }
-    private fun playNext() { if (musicUris.isNotEmpty()) playTrack(musicIndex + 1) else chooseMusic() }
-    @Deprecated("Deprecated by Android; retained for compatibility")
+
+    private fun requestUsbScreenShare() {
+        Toast.makeText(this, "ميزة عكس الشاشة عبر USB تحتاج إعداداً واختباراً على الهاتف والتابلت؛ استقبال الصور في هذه النسخة ليس ضماناً لاتصال كل الأجهزة.", Toast.LENGTH_LONG).show()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == usbMirrorRequestCode && resultCode == RESULT_OK && data != null) {
-            val service = Intent(this, UsbMirrorProjectionService::class.java).apply {
-                putExtra("resultCode", resultCode)
-                putExtra("resultData", data)
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-            Toast.makeText(this, "بدأ البحث عن التابلت عبر USB فقط.", Toast.LENGTH_LONG).show()
-            return
-        }
         if (requestCode == 20 && resultCode == RESULT_OK && data != null) {
-            musicUris.clear()
             try {
+                val selected = mutableListOf<Uri>()
                 data.clipData?.let { clip ->
-                    for (i in 0 until clip.itemCount) musicUris.add(clip.getItemAt(i).uri)
-                } ?: data.data?.let { musicUris.add(it) }
+                    for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
+                } ?: data.data?.let { selected.add(it) }
+                musicUris.clear()
+                selected.forEach { uri ->
+                    try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                    musicUris.add(uri)
+                }
                 musicIndex = 0
+                saveMusic()
                 if (musicUris.isNotEmpty()) playTrack(0)
-            } catch (_: Exception) { Toast.makeText(this, "تعذر قراءة ملفات الصوت المحددة.", Toast.LENGTH_SHORT).show() }
+            } catch (_: Exception) { mediaStatus.text = "تعذر حفظ ملفات الموسيقى" }
         }
     }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_ORIENTATION) {
+            heading = (event.values[0] + 360f) % 360f
+            if (::compassText.isInitialized) compassText.text = "الاتجاه: ${heading.roundToInt()}°"
+        }
+    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
     override fun onResume() {
         super.onResume()
-
+        if (::locationManager.isInitialized && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()) } catch (_: Exception) {}
+        }
     }
-    override fun onPause() {
 
+    override fun onPause() {
+        saveData()
         super.onPause()
     }
+
     override fun onDestroy() {
-        if (::mapView.isInitialized) { mapView.stopLoading(); mapView.destroy() }
+        saveData()
         handler.removeCallbacks(ticker)
-        try { musicPlayer?.release() } catch (_: Exception) {}
-        musicPlayer = null
+        try { player?.release() } catch (_: Exception) {}
+        player = null
+        try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+        sensorManager.unregisterListener(this)
+        if (::mapView.isInitialized) mapView.destroy()
         super.onDestroy()
     }
 }
