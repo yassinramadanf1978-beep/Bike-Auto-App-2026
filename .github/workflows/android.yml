@@ -15,11 +15,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build Bike Auto and phone companion APKs
+      - name: Build unified Bike Auto APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Bike-Auto-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
-            phonecompanion/build/outputs/apk/debug/phonecompanion-debug.apk
