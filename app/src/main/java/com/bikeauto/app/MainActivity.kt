@@ -232,7 +232,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val mapSearchInput = EditText(this).apply {
             hint = "ابحث عن مكان أو عنوان"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             setTextColor(fg)
             setHintTextColor(muted)
             setPadding(dp(10), 0, dp(10), 0)
@@ -447,7 +447,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         page.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
         val searchApps = EditText(this).apply {
             hint = "ابحث عن تطبيق"
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             setTextColor(fg)
             setHintTextColor(muted)
