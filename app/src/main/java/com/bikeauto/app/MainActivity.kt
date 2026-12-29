@@ -25,6 +25,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
     private lateinit var clockText: TextView
+    private lateinit var gpsStatusText: TextView
     private var lastLocation: Location? = null
     private var distanceMeters = 0f
     private var startedAt = 0L
@@ -85,7 +86,8 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(actionButton("تصفير", Color.rgb(65, 82, 105)) { resetTrip() })
         root.addView(controls)
         root.addView(actionButton("اختيار ملف موسيقى", Color.rgb(45, 58, 75)) { chooseMusic() })
-        root.addView(label("تحتاج السرعة والموقع إلى تفعيل GPS والسماح بالوصول للموقع.", 13f, Color.LTGRAY))
+        gpsStatusText = label("جارٍ انتظار إشارة GPS…", 13f, Color.rgb(255, 190, 80))
+        root.addView(gpsStatusText)
         setContentView(root)
     }
 
@@ -97,6 +99,10 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun requestGps() {
+        if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            gpsStatusText.text = "فعّل الموقع وGPS من إعدادات الجهاز"
+            gpsStatusText.setTextColor(Color.rgb(255, 110, 90))
+        }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
         } else startGpsUpdates()
@@ -106,7 +112,9 @@ class MainActivity : Activity(), LocationListener {
         try {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this, Looper.getMainLooper())
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            gpsStatusText.text = "تم تشغيل GPS — جارٍ تحديد الموقع…"
+            gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
         } catch (_: Exception) {
             Toast.makeText(this, "تعذر تشغيل GPS. تأكد من تفعيل الموقع.", Toast.LENGTH_LONG).show()
         }
@@ -119,7 +127,9 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        val speed = if (location.hasSpeed()) location.speed * 3.6f else 0f
+        gpsStatusText.text = "GPS متصل"
+        gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
+        val speed = if (location.hasSpeed() && location.accuracy <= 50f) location.speed * 3.6f else 0f
         speedText.text = String.format(Locale.getDefault(), "%.1f", speed)
         val previous = lastLocation
         if (running && previous != null) {
