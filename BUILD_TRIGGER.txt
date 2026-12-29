@@ -1,0 +1,1 @@
+Trigger a fresh GitHub Actions APK build. No application source code changes.
