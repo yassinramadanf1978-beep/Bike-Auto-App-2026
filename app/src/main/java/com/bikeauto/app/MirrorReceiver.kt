@@ -12,8 +12,15 @@ class MirrorReceiver(private val onFrame: (ByteArray) -> Unit) : Thread("BikeAut
     private var server: ServerSocket? = null
     override fun run() {
         try {
-            val usbAddress = findUsbIpv4() ?: return
-            server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(usbAddress, 8765)) }
+            var usbAddress: Inet4Address? = null
+            for (attempt in 0 until 30) {
+                if (!running) return
+                usbAddress = findUsbIpv4()
+                if (usbAddress != null) break
+                try { sleep(1000) } catch (_: InterruptedException) { return }
+            }
+            val bindAddress = usbAddress ?: return
+            server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(bindAddress, 8765)) }
             while (running) {
                 val client = server?.accept() ?: break
                 client.use { socket ->
