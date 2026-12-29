@@ -265,9 +265,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         }
         mapPanel.addView(navStatusText, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(5) })
         val side = panelColumn(panel)
-        side.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
-            setMargins(dp(4), dp(4), dp(4), dp(4))
-        }
+        side.setPadding(dp(10), dp(8), dp(10), dp(8))
         side.addView(text("عداد الدراجة", 17f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
         side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(180)))
@@ -297,8 +295,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
         side.addView(tripButtons)
         side.addView(action("مركز التحكم", Color.rgb(37, 112, 145)) { showControlCenter() })
-        content.addView(mapPanel)
-        content.addView(side)
+        content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 1.65f))
         val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(43, 61, 79) else Color.LTGRAY) }
         side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
         side.addView(text("الموسيقى", 14f, fg))
@@ -331,8 +328,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         side.addView(compassText)
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
-        val scroll = HorizontalScrollView(this).apply { isFillViewport = true; isHorizontalScrollBarEnabled = false; addView(content) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sideScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side) }
+        content.addView(sideScroll, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // شريط سفلي ثابت بثلاثة اختصارات أساسية وزر درج التطبيقات.
         val dock = LinearLayout(this).apply {
@@ -358,6 +356,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 setOnClickListener {
                     if (label == "إضافة اختصار") {
                         chooseShortcut()
+                    } else if (label == "الإعدادات") {
+                        showSettings()
                     } else if (launchIntent != null) {
                         try { startActivity(launchIntent) }
                         catch (_: Exception) { Toast.makeText(this@MainActivity, "تعذر فتح $label", Toast.LENGTH_SHORT).show() }
@@ -919,60 +919,57 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun showControlCenter() {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
         val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
         val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        val surface = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(surface); cornerRadius = dp(20).toFloat() }
         }
+        val status = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val batteryPercent = if (level >= 0 && scale > 0) (level * 100f / scale).roundToInt() else -1
-        info.addView(text("🔋 البطارية: ${if (batteryPercent >= 0) "$batteryPercent%" else "--"}", 14f, fg), LinearLayout.LayoutParams(0, dp(42), 1f))
-        info.addView(text("🕒 " + SimpleDateFormat("h:mm a", Locale("ar")).format(Date()), 14f, fg), LinearLayout.LayoutParams(0, dp(42), 1f))
-        panel.addView(info)
-        panel.addView(text("اختصارات سريعة", 14f, muted))
-        fun controlRow(vararg entries: Pair<String, () -> Unit>) {
+        val percent = if (level >= 0 && scale > 0) (level * 100f / scale).roundToInt() else -1
+        status.addView(text("البطارية " + (if (percent >= 0) "$percent%" else "--"), 13f, fg), LinearLayout.LayoutParams(0, dp(40), 1f))
+        status.addView(text(SimpleDateFormat("h:mm a", Locale("ar")).format(Date()), 13f, fg), LinearLayout.LayoutParams(0, dp(40), 1f))
+        panel.addView(status)
+        panel.addView(text("التحكم السريع", 13f, muted))
+        fun tileRow(vararg entries: Pair<String, () -> Unit>) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             entries.forEach { (label, callback) ->
-                row.addView(action(label, Color.rgb(43, 76, 101), callback), LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-                    setMargins(dp(3), dp(3), dp(3), dp(3))
-                })
+                row.addView(action(label, Color.rgb(39, 70, 94), callback), LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
             panel.addView(row)
         }
-        controlRow(
-            "⏮ السابق" to { playTrack(musicIndex - 1) },
-            "⏯ تشغيل" to { toggleMusic() },
-            "⏭ التالي" to { playTrack(musicIndex + 1) }
+        tileRow(
+            "الخرائط" to { googleMap?.let { map -> lastLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 16f)) } } },
+            "كل التطبيقات" to { showAllAppsPage() },
+            "الإعدادات" to { showSettings() }
         )
-        controlRow(
-            "الخرائط" to { launchApp("com.google.android.apps.maps", "خرائط Google") },
-            "واتساب" to { launchApp("com.whatsapp", "واتساب") },
-            "اتصال" to { try { startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {} }
-        )
-        controlRow(
-            (if (darkTheme) "الوضع النهاري" else "الوضع الليلي") to {
-                darkTheme = !darkTheme
-                saveData()
-                buildDashboard()
-                Toast.makeText(this, "تم تغيير المظهر", Toast.LENGTH_SHORT).show()
-            },
+        tileRow("السابق" to { playTrack(musicIndex - 1) }, "تشغيل / إيقاف" to { toggleMusic() }, "التالي" to { playTrack(musicIndex + 1) })
+        tileRow(
+            (if (darkTheme) "الوضع النهاري" else "الوضع الليلي") to { darkTheme = !darkTheme; saveData(); buildDashboard() },
             "اختيار الموسيقى" to { chooseMusic() },
             "عكس الهاتف" to { requestUsbScreenShare() }
         )
-        panel.addView(text("البوصلة: ${heading.roundToInt()}°", 12f, muted))
-        AlertDialog.Builder(this)
-            .setTitle("مركز التحكم")
-            .setView(panel)
-            .setPositiveButton("إغلاق", null)
-            .show()
+        panel.addView(text("سطوع شاشة التطبيق", 12f, muted))
+        val brightness = SeekBar(this).apply {
+            max = 255
+            progress = if (window.attributes.screenBrightness < 0f) 180 else (window.attributes.screenBrightness * 255f).roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) window.attributes = window.attributes.apply { screenBrightness = (value / 255f).coerceIn(0.05f, 1f) }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        panel.addView(brightness)
+        panel.addView(text("البوصلة: " + heading.roundToInt() + "°  •  GPS: " + (if (lastLocation == null) "غير متصل" else "نشط"), 12f, muted))
+        AlertDialog.Builder(this).setTitle("مركز التحكم").setView(panel).setNegativeButton("إغلاق", null).show()
     }
 
     private fun launchApp(packageName: String, label: String) {
