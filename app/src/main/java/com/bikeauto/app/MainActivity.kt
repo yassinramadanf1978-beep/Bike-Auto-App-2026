@@ -402,23 +402,25 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             }
             if (speed < 1.5f) {
                 if (slowSince == 0L) slowSince = System.currentTimeMillis()
-                if (!autoPaused && System.currentTimeMillis() - slowSince >= 8000L) {
+                if (System.currentTimeMillis() - slowSince >= 8000L) {
                     elapsedBeforeStart += System.currentTimeMillis() - startedAt
                     running = false
                     autoPaused = true
+                    saveData()
                     Toast.makeText(this, "تم إيقاف الرحلة مؤقتاً تلقائياً", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 slowSince = 0L
-                if (autoPaused && speed >= 2.5f) {
-                    startedAt = System.currentTimeMillis()
-                    running = true
-                    autoPaused = false
-                    Toast.makeText(this, "تم استكمال الرحلة", Toast.LENGTH_SHORT).show()
-                }
             }
             saveData()
             updateTripLabels()
+        } else if (autoPaused && speed >= 2.5f) {
+            startedAt = System.currentTimeMillis()
+            running = true
+            autoPaused = false
+            slowSince = 0L
+            saveData()
+            Toast.makeText(this, "تم استكمال الرحلة", Toast.LENGTH_SHORT).show()
         }
         lastLocationForDistance = location
         if (routePoints.size == 1) mapView.evaluateJavascript("window.addBikeRoutePoint(${location.latitude},${location.longitude})", null)
@@ -454,8 +456,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun resetTrip() {
-        if (!tripSaved && (distanceMeters > 0 || currentElapsed() > 0)) saveTripToHistory()
+        if (running) elapsedBeforeStart += System.currentTimeMillis() - startedAt
         running = false
+        if (!tripSaved && (distanceMeters > 0 || currentElapsed() > 0)) saveTripToHistory()
         autoPaused = false
         elapsedBeforeStart = 0L
         startedAt = 0L
