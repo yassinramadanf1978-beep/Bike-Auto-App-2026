@@ -32,7 +32,7 @@ class ProjectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val resultCode = intent?.getIntExtra("resultCode", 0) ?: 0
-        val resultData = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("resultData", Intent::class.java) else @Suppress("DEPRECATION") intent?.getParcelableExtra("resultData")
+        val resultData = readProjectionIntent(intent)
         val ip = intent?.getStringExtra("tabletIp") ?: return START_NOT_STICKY
         startForeground(8, notification())
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -80,6 +80,12 @@ class ProjectionService : Service() {
             } finally { image.close() }
         }, handler)
         return START_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readProjectionIntent(intent: Intent?): Intent? {
+        return if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("resultData", Intent::class.java)
+        else intent?.getParcelableExtra("resultData")
     }
 
     private fun connect(ip: String) {
