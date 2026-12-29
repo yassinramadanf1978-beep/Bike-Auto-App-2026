@@ -53,4 +53,5 @@ window.updateBikeLocation=(lat,lon)=>{
  else bikeMarker.setLngLat(p);
 };
 window.goToLocation=(lat,lon)=>map.flyTo({center:[lon,lat],zoom:16,pitch:55});
+window.goToCountry=(country)=>{const p=country==='ksa'?[45.0,24.0]:[30.8,26.8];map.flyTo({center:p,zoom:5.4,pitch:country==='ksa'?45:35,duration:1000});};
 </script></body></html>
