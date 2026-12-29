@@ -33,6 +33,9 @@ import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
 import android.media.ToneGenerator
 import android.media.AudioManager
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -105,6 +108,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
     private var heading = 0f
     private var packageReceiver: BroadcastReceiver? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var pendingVoiceSearch = false
     private val ticker = object : Runnable {
         override fun run() {
             updateClockAndTrip()
@@ -244,7 +249,10 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
         mapSearchRow.addView(action("بحث", Color.rgb(58, 102, 170)) {
             searchMapPlace(mapSearchInput.text.toString().trim())
-        }, LinearLayout.LayoutParams(dp(72), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
+        }, LinearLayout.LayoutParams(dp(62), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
+        mapSearchRow.addView(action("🎙 صوت", Color.rgb(58, 102, 170)) {
+            startArabicVoiceSearch()
+        }, LinearLayout.LayoutParams(dp(76), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
         mapSearchInput.setOnEditorActionListener { _, _, _ ->
             searchMapPlace(mapSearchInput.text.toString().trim()); true
         }
@@ -688,6 +696,65 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         caloriesText.text = "تقديري: ${(currentElapsed() / 60_000f * 5f).roundToInt()} سعرة"
     }
 
+    // Voice search is intentionally blocked while the bicycle is moving.
+    private fun startArabicVoiceSearch() {
+        if (running && (lastLocation?.speed ?: 0f) > 1.5f) {
+            Toast.makeText(this, "قف في مكان آمن أولاً قبل استخدام البحث الصوتي", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "البحث الصوتي غير مدعوم على هذا الجهاز", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingVoiceSearch = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11)
+            return
+        }
+        beginArabicVoiceRecognition()
+    }
+
+    private fun beginArabicVoiceRecognition() {
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        Toast.makeText(this@MainActivity, "قل اسم المكان بعد سماع الإشارة", Toast.LENGTH_SHORT).show()
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) {
+                        Toast.makeText(this@MainActivity, "لم أتمكن من فهم الطلب الصوتي. حاول مرة أخرى.", Toast.LENGTH_LONG).show()
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (spoken.isBlank()) {
+                            Toast.makeText(this@MainActivity, "لم يتم التقاط اسم مكان", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this@MainActivity, "البحث عن: $spoken", Toast.LENGTH_SHORT).show()
+                            searchMapPlace(spoken)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-SA")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "قل اسم المكان الذي تريد البحث عنه")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                }
+                recognizer.startListening(intent)
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر تشغيل البحث الصوتي", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun searchMapPlace(query: String) {
         if (query.isBlank()) {
             Toast.makeText(this, "اكتب اسم المكان أو العنوان أولاً", Toast.LENGTH_SHORT).show()
@@ -823,8 +890,15 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 10 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startGpsUpdates()
-        else gpsText.text = "اسمح بالوصول للموقع"
+        if (requestCode == 10 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+            startGpsUpdates()
+        } else if (requestCode == 11) {
+            pendingVoiceSearch = false
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginArabicVoiceRecognition()
+            else Toast.makeText(this, "يلزم السماح بالميكروفون لاستخدام البحث الصوتي", Toast.LENGTH_LONG).show()
+        } else if (requestCode == 10) {
+            gpsText.text = "اسمح بالوصول للموقع"
+        }
     }
 
     override fun onLocationChanged(location: Location) {
@@ -1225,6 +1299,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         handler.removeCallbacks(ticker)
         try { player?.release() } catch (_: Exception) {}
         player = null
+        try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        speechRecognizer = null
         try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
         try { packageReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
