@@ -280,9 +280,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         side.addView(mirrorPreview, LinearLayout.LayoutParams(-1, dp(64)))
         side.addView(action("الإعدادات", Color.rgb(47, 72, 94)) { showSettings() })
         side.addView(action("سجل الرحلات", Color.rgb(47, 72, 94)) { showHistory() })
-        side.addView(action("بوصلة: --°", Color.rgb(47, 72, 94)) {
-            Toast.makeText(this, "الاتجاه: ${heading.roundToInt()}°", Toast.LENGTH_SHORT).show()
-        })
+        compassText = text("الاتجاه: --°", 12f, muted)
+        side.addView(compassText)
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
         content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 2.25f))
