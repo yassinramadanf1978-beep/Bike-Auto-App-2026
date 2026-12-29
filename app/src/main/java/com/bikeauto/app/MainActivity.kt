@@ -302,32 +302,58 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         content.addView(side, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Bottom app dock, similar to Android Auto's app/task bar.
+        // شريط سفلي ثابت: خرائط Google وواتساب والاتصال فقط.
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(if (darkTheme) Color.rgb(12, 23, 36) else Color.rgb(220, 230, 236))
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(18).toFloat()
             }
         }
-        dock.addView(action("⋮", Color.rgb(47, 72, 94)) { showAllAppsPage() }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        val shortcutScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
+        fun addDockApp(label: String, packageName: String? = null, intentFactory: (() -> Intent)? = null) {
+            val launchIntent = try {
+                if (intentFactory != null) intentFactory()
+                else packageName?.let { packageManager.getLaunchIntentForPackage(it) }
+            } catch (_: Exception) { null }
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(12), dp(2), dp(12), dp(2))
+                setOnClickListener {
+                    if (launchIntent != null) {
+                        try { startActivity(launchIntent) }
+                        catch (_: Exception) { Toast.makeText(this@MainActivity, "تعذر فتح $label", Toast.LENGTH_SHORT).show() }
+                    } else {
+                        Toast.makeText(this@MainActivity, "تطبيق $label غير موجود على الجهاز", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            val icon = ImageView(this).apply {
+                val drawable = try {
+                    when (label) {
+                        "خرائط Google" -> packageManager.getApplicationIcon("com.google.android.apps.maps")
+                        "واتساب" -> packageManager.getApplicationIcon("com.whatsapp")
+                        else -> launchIntent?.let { packageManager.resolveActivity(it, 0)?.loadIcon(packageManager) }
+                    }
+                } catch (_: Exception) { null }
+                if (drawable != null) setImageDrawable(drawable)
+                else setImageResource(android.R.drawable.ic_menu_help)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            tile.addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
+            tile.addView(text(label, 10f, fg))
+            dock.addView(tile, LinearLayout.LayoutParams(0, dp(58), 1f))
         }
-        shortcutsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        shortcutScroll.addView(shortcutsRow)
-        dock.addView(shortcutScroll, LinearLayout.LayoutParams(0, dp(58), 1f))
-        dock.addView(action("＋", Color.rgb(47, 72, 94)) { chooseShortcut() }, LinearLayout.LayoutParams(dp(54), dp(48)))
+        addDockApp("خرائط Google", "com.google.android.apps.maps")
+        addDockApp("واتساب", "com.whatsapp")
+        addDockApp("الاتصال", intentFactory = { Intent(Intent.ACTION_DIAL) })
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(64)))
 
         setContentView(root)
-        rebuildShortcuts(fg)
         updateTripLabels()
     }
 
