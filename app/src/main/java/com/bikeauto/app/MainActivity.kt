@@ -21,6 +21,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.media.MediaPlayer
+import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
@@ -44,6 +46,9 @@ class MainActivity : Activity(), LocationListener {
     private var startedAt = 0L
     private var elapsedBeforeStart = 0L
     private var running = false
+    private var musicPlayer: MediaPlayer? = null
+    private val musicUris = mutableListOf<Uri>()
+    private var musicIndex = 0
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -139,9 +144,9 @@ class MainActivity : Activity(), LocationListener {
 
         root.addView(label("الصوت",14f,Color.rgb(145,165,185)))
         val audio=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        audio.addView(actionButton("السابق",Color.rgb(42,56,72)){Toast.makeText(this@MainActivity,"لا توجد قائمة تشغيل بعد",Toast.LENGTH_SHORT).show()})
-        audio.addView(actionButton("تشغيل",Color.rgb(28,125,100)){chooseMusic()})
-        audio.addView(actionButton("التالي",Color.rgb(42,56,72)){Toast.makeText(this@MainActivity,"اختر ملفاً صوتياً أولاً",Toast.LENGTH_SHORT).show()})
+        audio.addView(actionButton("السابق",Color.rgb(42,56,72)){playPrevious()})
+        audio.addView(actionButton("تشغيل / إيقاف",Color.rgb(28,125,100)){toggleMusic()})
+        audio.addView(actionButton("التالي",Color.rgb(42,56,72)){playNext()})
         root.addView(audio)
         root.addView(actionButton("اختيار ملف موسيقي",Color.rgb(35,48,64)){chooseMusic()})
 
@@ -279,17 +284,46 @@ class MainActivity : Activity(), LocationListener {
         distanceText.text = "0.00 كم"; durationText.text = "00:00:00"; speedText.text = "0.0"
     }
     private fun chooseMusic() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "audio/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "audio/*"; addCategory(Intent.CATEGORY_OPENABLE); putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
         try { startActivityForResult(intent, 20) } catch (_: Exception) {
             Toast.makeText(this, "لا يوجد تطبيق لاختيار ملفات الصوت.", Toast.LENGTH_SHORT).show()
         }
     }
+    private fun playTrack(index: Int) {
+        if (musicUris.isEmpty()) { chooseMusic(); return }
+        musicIndex = ((index % musicUris.size) + musicUris.size) % musicUris.size
+        try {
+            musicPlayer?.release()
+            musicPlayer = MediaPlayer().apply {
+                setDataSource(this@MainActivity, musicUris[musicIndex])
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { playNext() }
+                setOnErrorListener { _, _, _ -> Toast.makeText(this@MainActivity,"تعذر تشغيل الملف الصوتي",Toast.LENGTH_SHORT).show(); true }
+                prepareAsync()
+            }
+        } catch (_: Exception) { Toast.makeText(this, "تعذر فتح الملف الصوتي.", Toast.LENGTH_SHORT).show() }
+    }
+    private fun toggleMusic() {
+        val player = musicPlayer
+        if (player == null) { playTrack(musicIndex); return }
+        try { if (player.isPlaying) player.pause() else player.start() } catch (_: Exception) {}
+    }
+    private fun playPrevious() { if (musicUris.isNotEmpty()) playTrack(musicIndex - 1) else chooseMusic() }
+    private fun playNext() { if (musicUris.isNotEmpty()) playTrack(musicIndex + 1) else chooseMusic() }
     @Deprecated("Deprecated by Android; retained for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 20 && resultCode == RESULT_OK && data?.data != null) {
-            val play = Intent(Intent.ACTION_VIEW).apply { setDataAndType(data.data, "audio/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            try { startActivity(play) } catch (_: Exception) { Toast.makeText(this, "تعذر فتح ملف الصوت.", Toast.LENGTH_SHORT).show() }
+        if (requestCode == 20 && resultCode == RESULT_OK && data != null) {
+            musicUris.clear()
+            try {
+                data.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) musicUris.add(clip.getItemAt(i).uri)
+                } ?: data.data?.let { musicUris.add(it) }
+                musicIndex = 0
+                if (musicUris.isNotEmpty()) playTrack(0)
+            } catch (_: Exception) { Toast.makeText(this, "تعذر قراءة ملفات الصوت المحددة.", Toast.LENGTH_SHORT).show() }
         }
     }
     override fun onResume() {
@@ -303,6 +337,8 @@ class MainActivity : Activity(), LocationListener {
     override fun onDestroy() {
         if (::mapView.isInitialized) { mapView.stopLoading(); mapView.destroy() }
         handler.removeCallbacks(ticker)
+        try { musicPlayer?.release() } catch (_: Exception) {}
+        musicPlayer = null
         mirrorReceiver?.stopReceiver()
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         super.onDestroy()
