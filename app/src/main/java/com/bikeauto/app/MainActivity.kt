@@ -19,6 +19,15 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.OnMapReadyCallback
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.Marker
+import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.Polyline
+import com.google.android.gms.maps.model.PolylineOptions
 import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
 import android.media.ToneGenerator
@@ -52,6 +61,11 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         }
     }
     private lateinit var speedGauge: GaugeView
+    private var mapView: MapView? = null
+    private var googleMap: GoogleMap? = null
+    private var mapMarker: Marker? = null
+    private var routePolyline: Polyline? = null
+    private var mapHasCenteredOnUser = false
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
     private lateinit var averageText: TextView
@@ -198,9 +212,18 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         header.addView(clockText)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
 
-        // لوحة قيادة كاملة بدون خريطة مدمجة.
+        // خريطة Google مدمجة داخل لوحة القيادة.
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val side = panelColumn(panel)
+        side.addView(text("الخريطة", 18f, fg))
+        val embeddedMap = mapView ?: MapView(this).also { view ->
+            mapView = view
+            view.onCreate(null)
+            view.getMapAsync { map -> configureEmbeddedMap(map) }
+        }
+        (embeddedMap.parent as? android.view.ViewGroup)?.removeView(embeddedMap)
+        side.addView(embeddedMap, LinearLayout.LayoutParams(-1, dp(250)))
+        side.addView(text("تظهر هنا خريطة Google وموقعك الحالي عند تفعيل الموقع", 11f, muted))
         side.addView(text("عداد السرعة", 18f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
         side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(250)))
@@ -550,6 +573,47 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         caloriesText.text = "تقديري: ${(currentElapsed() / 60_000f * 5f).roundToInt()} سعرة"
     }
 
+    private fun configureEmbeddedMap(map: GoogleMap) {
+        googleMap = map
+        map.mapType = GoogleMap.MAP_TYPE_NORMAL
+        map.uiSettings.isZoomControlsEnabled = true
+        map.uiSettings.isCompassEnabled = true
+        map.uiSettings.isMapToolbarEnabled = true
+        map.uiSettings.isMyLocationButtonEnabled = true
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try { map.isMyLocationEnabled = true } catch (_: SecurityException) {}
+        }
+        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(24.0, 45.0), 5.2f))
+        lastLocation?.let { updateEmbeddedMap(it) }
+    }
+
+    private fun updateEmbeddedMap(location: Location) {
+        val map = googleMap ?: return
+        val point = LatLng(location.latitude, location.longitude)
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try { map.isMyLocationEnabled = true } catch (_: SecurityException) {}
+        }
+        if (mapMarker == null) {
+            mapMarker = map.addMarker(MarkerOptions().position(point).title("موقعك الحالي"))
+        } else {
+            mapMarker?.position = point
+        }
+        if (!mapHasCenteredOnUser) {
+            map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
+            mapHasCenteredOnUser = true
+        }
+        if (routePoints.isNotEmpty()) {
+            val points = routePoints.map { LatLng(it.first, it.second) }
+            if (points.size >= 2) {
+                if (routePolyline == null) {
+                    routePolyline = map.addPolyline(PolylineOptions().addAll(points).width(7f).color(Color.rgb(46, 160, 255)))
+                } else routePolyline?.points = points
+            }
+        }
+    }
+
     private fun requestGps() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
@@ -605,6 +669,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val speed = if (location.hasSpeed() && accurate) (location.speed * 3.6f).coerceAtLeast(0f)
                     else if (derivedSpeed.isFinite() && derivedSpeed <= 100f) derivedSpeed else 0f
         speedGauge.setSpeed(speed)
+        updateEmbeddedMap(location)
         if (running) {
             if (speed > maxSpeedKmh) maxSpeedKmh = speed
             if (speedLimit > 0 && speed > speedLimit && System.currentTimeMillis() - lastAlertAt > 5000) {
@@ -952,19 +1017,42 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
+    override fun onStart() {
+        super.onStart()
+        mapView?.onStart()
+    }
+
     override fun onResume() {
         super.onResume()
+        mapView?.onResume()
         if (::locationManager.isInitialized && (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
             try { startGpsUpdates() } catch (_: Exception) {}
         }
     }
 
     override fun onPause() {
+        mapView?.onPause()
         saveData()
         super.onPause()
     }
 
+    override fun onStop() {
+        mapView?.onStop()
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        mapView?.onSaveInstanceState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        mapView?.onLowMemory()
+    }
+
     override fun onDestroy() {
+        mapView?.onDestroy()
         saveData()
         handler.removeCallbacks(ticker)
         try { player?.release() } catch (_: Exception) {}
