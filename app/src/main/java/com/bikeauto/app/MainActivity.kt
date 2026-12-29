@@ -32,8 +32,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.NetworkInterface
@@ -63,7 +61,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private lateinit var gpsText: TextView
     private lateinit var batteryText: TextView
     private lateinit var compassText: TextView
-    private lateinit var mapView: WebView
     private lateinit var shortcutsRow: LinearLayout
     private var appsPageOpen = false
     private lateinit var mediaStatus: TextView
@@ -201,45 +198,13 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         header.addView(clockText)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
 
-        // Main split-screen: large navigation map and compact right dashboard.
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-
-        val mapPanel = panelColumn(panel)
-        mapPanel.addView(text("الخريطة والتنقل", 15f, fg))
-        mapView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    routePoints.forEach { (lat, lon) -> view?.evaluateJavascript("window.addBikeRoutePoint($lat,$lon)", null) }
-                }
-            }
-            setBackgroundColor(bg)
-            loadUrl("file:///android_asset/map.html")
-        }
-        mapPanel.addView(mapView, LinearLayout.LayoutParams(-1, 0, 1f))
-        val mapButtons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        mapButtons.addView(action("موقعي", Color.rgb(45, 91, 105)) {
-            val l = lastLocation
-            if (l != null) mapView.evaluateJavascript("window.goToLocation(${l.latitude},${l.longitude})", null)
-        }, weightParams())
-        mapButtons.addView(action("السعودية", Color.rgb(45, 91, 105)) {
-            mapView.evaluateJavascript("window.goToCountry('ksa')", null)
-        }, weightParams())
-        mapPanel.addView(mapButtons)
-
+        // لوحة قيادة كاملة بدون خريطة مدمجة.
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val side = panelColumn(panel)
-        side.addView(text("السرعة والرحلة", 15f, fg))
+        side.addView(text("عداد السرعة", 18f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
-        side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(132)))
+        side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(250)))
+        side.addView(text("كم/س — القياس الفعلي يحتاج GPS أو حساس سرعة خارجي", 12f, muted))
         side.addView(text("كم/س", 12f, muted))
         val statsGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val statsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -301,6 +266,11 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 2.25f))
         content.addView(side, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+
+
+        content.addView(side, LinearLayout.LayoutParams(-1, -1))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // شريط سفلي ثابت: خرائط Google وواتساب والاتصال فقط.
         val dock = LinearLayout(this).apply {
@@ -631,7 +601,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         lastLocation = location
         gpsText.text = "● تم تحديد الموقع"
         gpsText.setTextColor(Color.rgb(60, 210, 145))
-        mapView.evaluateJavascript("window.updateBikeLocation(${location.latitude},${location.longitude})", null)
         val accurate = !location.hasAccuracy() || location.accuracy <= 60f
         val derivedSpeed = if (previous != null && accurate) {
             val seconds = ((location.time - previous.time).coerceAtLeast(1L)) / 1000f
@@ -653,7 +622,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 if (delta in 1f..100f) {
                     distanceMeters += delta
                     routePoints.add(Pair(location.latitude, location.longitude))
-                    mapView.evaluateJavascript("window.addBikeRoutePoint(${location.latitude},${location.longitude})", null)
                 }
             }
             if (speed < 1.5f) {
@@ -679,7 +647,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             Toast.makeText(this, "تم استكمال الرحلة", Toast.LENGTH_SHORT).show()
         }
         lastLocationForDistance = location
-        if (routePoints.size == 1) mapView.evaluateJavascript("window.addBikeRoutePoint(${location.latitude},${location.longitude})", null)
     }
 
     private var lastLocationForDistance: Location? = null
@@ -723,7 +690,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripSaved = false
         routePoints.clear()
         lastLocationForDistance = lastLocation
-        mapView.evaluateJavascript("window.clearBikeRoute()", null)
         speedGauge.setSpeed(0f)
         saveData()
         updateTripLabels()
@@ -946,7 +912,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         try { fusedLocationClient.removeLocationUpdates(fusedLocationCallback) } catch (_: Exception) {}
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         sensorManager.unregisterListener(this)
-        if (::mapView.isInitialized) mapView.destroy()
         super.onDestroy()
     }
 }
