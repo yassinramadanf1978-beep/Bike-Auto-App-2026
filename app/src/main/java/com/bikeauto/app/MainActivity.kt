@@ -17,11 +17,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
 import java.util.Locale
 
 class MainActivity : Activity(), LocationListener {
@@ -31,8 +29,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var durationText: TextView
     private lateinit var clockText: TextView
     private lateinit var gpsStatusText: TextView
-    private lateinit var mapView: MapView
-    private var lastGpsPoint: GeoPoint? = null
+    private lateinit var mapView: WebView
+    private var lastLatitude: Double? = null
+    private var lastLongitude: Double? = null
     private var lastLocation: Location? = null
     private var distanceMeters = 0f
     private var startedAt = 0L
@@ -96,31 +95,35 @@ class MainActivity : Activity(), LocationListener {
         gpsStatusText = label("جارٍ انتظار إشارة GPS…", 13f, Color.rgb(255, 190, 80))
         root.addView(gpsStatusText)
 
-        Configuration.getInstance().userAgentValue = packageName
-        mapView = MapView(this).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            controller.setZoom(5.5)
-            controller.setCenter(GeoPoint(24.0, 45.0))
+        mapView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = true
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            setBackgroundColor(Color.rgb(18, 24, 32))
+            loadUrl("file:///android_asset/map.html")
         }
-        root.addView(mapView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(230)))
-        root.addView(label("بيانات الخريطة: © OpenStreetMap contributors · صور الأقمار الصناعية: © Esri", 10f, Color.LTGRAY))
+        root.addView(mapView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(290)))
+        root.addView(label("خريطة ثلاثية الأبعاد: مبانٍ بارزة + تضاريس ارتفاعية · تحتاج إنترنت", 11f, Color.LTGRAY))
         val mapModes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         mapModes.addView(actionButton("خريطة عادية", Color.rgb(45, 95, 125)) {
-            mapView.setTileSource(TileSourceFactory.MAPNIK)
+            mapView.evaluateJavascript("window.setMapMode('normal')", null)
         })
         mapModes.addView(actionButton("قمر صناعي", Color.rgb(75, 85, 105)) {
-            mapView.setTileSource(XYTileSource(
-                "EsriWorldImagery", 0, 19, 256, ".jpg",
-                arrayOf("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/")
-            ))
+            mapView.evaluateJavascript("window.setMapMode('satellite')", null)
+        })
+        mapModes.addView(actionButton("3D", Color.rgb(95, 75, 145)) {
+            mapView.evaluateJavascript("window.setMapMode('3d')", null)
         })
         mapModes.addView(actionButton("موقعي", Color.rgb(27, 145, 95)) {
-            lastGpsPoint?.let { mapView.controller.animateTo(it) }
-                ?: Toast.makeText(this, "انتظر حتى يلتقط GPS موقعك", Toast.LENGTH_SHORT).show()
+            val lat = lastLatitude
+            val lon = lastLongitude
+            if (lat != null && lon != null) mapView.evaluateJavascript("window.goToLocation($lat,$lon)", null)
+            else Toast.makeText(this, "انتظر حتى يحدد GPS موقعك", Toast.LENGTH_SHORT).show()
         })
         root.addView(mapModes)
-        root.addView(label("الخريطة تحتاج إنترنت لتحميل المناطق الجديدة؛ المناطق التي تم تحميلها قد تبقى في الذاكرة المؤقتة.", 11f, Color.LTGRAY))
+        root.addView(label("بيانات الخريطة: OpenFreeMap / OpenStreetMap · صور الأقمار الصناعية: Esri", 10f, Color.LTGRAY))
         setContentView(root)
     }
 
@@ -162,7 +165,9 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        lastGpsPoint = GeoPoint(location.latitude, location.longitude)
+        lastLatitude = location.latitude
+        lastLongitude = location.longitude
+        if (::mapView.isInitialized) mapView.evaluateJavascript("window.updateBikeLocation(${location.latitude},${location.longitude})", null)
         gpsStatusText.text = "GPS متصل — جارٍ تحديث السرعة"
         gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
 
@@ -232,14 +237,14 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onResume() {
         super.onResume()
-        if (::mapView.isInitialized) mapView.onResume()
+
     }
     override fun onPause() {
-        if (::mapView.isInitialized) mapView.onPause()
+
         super.onPause()
     }
     override fun onDestroy() {
-        if (::mapView.isInitialized) mapView.onDetach()
+        if (::mapView.isInitialized) { mapView.stopLoading(); mapView.destroy() }
         handler.removeCallbacks(ticker)
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         super.onDestroy()
