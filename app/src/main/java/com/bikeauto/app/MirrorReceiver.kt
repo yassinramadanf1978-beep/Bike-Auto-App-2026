@@ -37,20 +37,23 @@ class MirrorReceiver(private val onFrame: (ByteArray) -> Unit) : Thread("BikeAut
         } catch (_: Exception) {
         } finally { try { server?.close() } catch (_: Exception) {} }
     }
-    private fun findUsbIpv4(): Inet4Address? = try {
-        val interfaces = NetworkInterface.getNetworkInterfaces()
-        while (interfaces.hasMoreElements()) {
-            val network = interfaces.nextElement()
-            val name = network.name.lowercase()
-            if (!network.isUp || !(name.contains("usb") || name.contains("rndis"))) continue
-            val addresses = network.inetAddresses
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is Inet4Address && !address.isLoopbackAddress) return address
+    private fun findUsbIpv4(): Inet4Address? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            var found: Inet4Address? = null
+            while (interfaces.hasMoreElements() && found == null) {
+                val network = interfaces.nextElement()
+                val name = network.name.lowercase()
+                if (!network.isUp || !(name.contains("usb") || name.contains("rndis"))) continue
+                val addresses = network.inetAddresses
+                while (addresses.hasMoreElements() && found == null) {
+                    val address = addresses.nextElement()
+                    if (address is Inet4Address && !address.isLoopbackAddress) found = address
+                }
             }
-        }
-        null
-    } catch (_: Exception) { null }
+            found
+        } catch (_: Exception) { null }
+    }
     fun stopReceiver() {
         running = false
         try { server?.close() } catch (_: Exception) {}
