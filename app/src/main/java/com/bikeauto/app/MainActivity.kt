@@ -11,6 +11,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
+import android.location.Geocoder
 import android.location.LocationListener
 import android.location.LocationManager
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -216,6 +217,30 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val side = panelColumn(panel)
         side.addView(text("الخريطة", 18f, fg))
+        val mapSearchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mapSearchInput = EditText(this).apply {
+            hint = "ابحث عن مكان أو عنوان"
+            textSize = 13f
+            singleLine = true
+            setTextColor(fg)
+            setHintTextColor(muted)
+            setPadding(dp(10), 0, dp(10), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(28, 43, 59) else Color.rgb(242, 246, 249))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        mapSearchRow.addView(action("بحث", Color.rgb(37, 112, 145)) {
+            searchMapPlace(mapSearchInput.text.toString().trim())
+        }, LinearLayout.LayoutParams(dp(76), dp(44)).apply { setMargins(dp(5), 0, 0, 0) })
+        mapSearchInput.setOnEditorActionListener { _, _, _ ->
+            searchMapPlace(mapSearchInput.text.toString().trim()); true
+        }
+        side.addView(mapSearchRow)
         val embeddedMap = mapView ?: MapView(this).also { view ->
             mapView = view
             view.onCreate(null)
@@ -340,6 +365,23 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         addDockApp("خرائط Google", "com.google.android.apps.maps")
         addDockApp("واتساب", "com.whatsapp")
         addDockApp("الاتصال", intentFactory = { Intent(Intent.ACTION_DIAL) })
+        val appsTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(10), dp(2), dp(10), dp(2))
+            setOnClickListener { showAllAppsPage() }
+        }
+        val dots = TextView(this).apply {
+            text = "⠿"
+            textSize = 34f
+            setTextColor(fg)
+            gravity = Gravity.CENTER
+        }
+        appsTile.addView(dots, LinearLayout.LayoutParams(dp(38), dp(36)))
+        appsTile.addView(text("التطبيقات", 10f, fg))
+        dock.addView(appsTile, LinearLayout.LayoutParams(0, dp(58), 1f))
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(64)))
 
         setContentView(root)
@@ -381,7 +423,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             setPadding(0, dp(8), 0, dp(8))
         }
         val apps = launcherApps()
-        val columns = 4
+        val columns = 3
         var row: LinearLayout? = null
         apps.forEachIndexed { index, info ->
             if (index % columns == 0) {
@@ -571,6 +613,39 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val avg = if (hours > 0f) (distanceMeters / 1000f) / hours else 0f
         averageText.text = String.format(Locale.getDefault(), "%.1f كم/س", avg)
         caloriesText.text = "تقديري: ${(currentElapsed() / 60_000f * 5f).roundToInt()} سعرة"
+    }
+
+    private fun searchMapPlace(query: String) {
+        if (query.isBlank()) {
+            Toast.makeText(this, "اكتب اسم المكان أو العنوان أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!Geocoder.isPresent()) {
+            Toast.makeText(this, "خدمة البحث عن العناوين غير متاحة على هذا الجهاز", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "جارٍ البحث عن $query", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                @Suppress("DEPRECATION")
+                val matches = Geocoder(this, Locale("ar")).getFromLocationName(query, 5)
+                runOnUiThread {
+                    val place = matches?.firstOrNull()
+                    if (place == null) {
+                        Toast.makeText(this, "لم يتم العثور على المكان. جرّب اسماً آخر", Toast.LENGTH_LONG).show()
+                    } else {
+                        val point = LatLng(place.latitude, place.longitude)
+                        googleMap?.clear()
+                        mapMarker = googleMap?.addMarker(MarkerOptions().position(point).title(place.featureName ?: query))
+                        routePolyline = null
+                        googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
+                        Toast.makeText(this, "تم العثور على المكان", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this, "تعذر البحث الآن. تحقق من اتصال الإنترنت", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun configureEmbeddedMap(map: GoogleMap) {
