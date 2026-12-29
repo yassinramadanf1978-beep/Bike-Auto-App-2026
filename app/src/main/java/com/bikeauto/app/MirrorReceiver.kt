@@ -1,16 +1,19 @@
 package com.bikeauto.app
 
 import java.io.DataInputStream
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
-import java.net.Socket
 
-class MirrorReceiver(private val onFrame: (ByteArray) -> Unit) : Thread("BikeAutoMirrorReceiver") {
+/** Receives screen frames only on USB/RNDIS; never binds to Wi-Fi or cellular. */
+class MirrorReceiver(private val onFrame: (ByteArray) -> Unit) : Thread("BikeAutoUsbMirrorReceiver") {
     @Volatile private var running = true
     private var server: ServerSocket? = null
-
     override fun run() {
         try {
-            server = ServerSocket(8765)
+            val usbAddress = findUsbIpv4() ?: return
+            server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(usbAddress, 8765)) }
             while (running) {
                 val client = server?.accept() ?: break
                 client.use { socket ->
@@ -25,11 +28,22 @@ class MirrorReceiver(private val onFrame: (ByteArray) -> Unit) : Thread("BikeAut
                 }
             }
         } catch (_: Exception) {
-        } finally {
-            try { server?.close() } catch (_: Exception) {}
-        }
+        } finally { try { server?.close() } catch (_: Exception) {} }
     }
-
+    private fun findUsbIpv4(): Inet4Address? = try {
+        val interfaces = NetworkInterface.getNetworkInterfaces()
+        while (interfaces.hasMoreElements()) {
+            val network = interfaces.nextElement()
+            val name = network.name.lowercase()
+            if (!network.isUp || !(name.contains("usb") || name.contains("rndis"))) continue
+            val addresses = network.inetAddresses
+            while (addresses.hasMoreElements()) {
+                val address = addresses.nextElement()
+                if (address is Inet4Address && !address.isLoopbackAddress) return address
+            }
+        }
+        null
+    } catch (_: Exception) { null }
     fun stopReceiver() {
         running = false
         try { server?.close() } catch (_: Exception) {}
