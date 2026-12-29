@@ -230,6 +230,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripButtons.addView(action("إيقاف", Color.rgb(170, 91, 48)) { stopTrip() }, weightParams())
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
         side.addView(tripButtons)
+        side.addView(action("مركز التحكم", Color.rgb(37, 112, 145)) { showControlCenter() })
 
         val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(43, 61, 79) else Color.LTGRAY) }
         side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
@@ -719,6 +720,73 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             .setPositiveButton("حسناً", null).setNeutralButton("مسح السجل") { _, _ ->
                 prefs.edit().putString("history", "[]").apply()
             }.show()
+    }
+
+    private fun showControlCenter() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
+        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val batteryPercent = if (level >= 0 && scale > 0) (level * 100f / scale).roundToInt() else -1
+        info.addView(text("🔋 البطارية: ${if (batteryPercent >= 0) "$batteryPercent%" else "--"}", 14f, fg), LinearLayout.LayoutParams(0, dp(42), 1f))
+        info.addView(text("🕒 " + SimpleDateFormat("h:mm a", Locale("ar")).format(Date()), 14f, fg), LinearLayout.LayoutParams(0, dp(42), 1f))
+        panel.addView(info)
+        panel.addView(text("اختصارات سريعة", 14f, muted))
+        fun controlRow(vararg entries: Pair<String, () -> Unit>) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            entries.forEach { (label, callback) ->
+                row.addView(action(label, Color.rgb(43, 76, 101), callback), LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            panel.addView(row)
+        }
+        controlRow(
+            "⏮ السابق" to { playTrack(musicIndex - 1) },
+            "⏯ تشغيل" to { toggleMusic() },
+            "⏭ التالي" to { playTrack(musicIndex + 1) }
+        )
+        controlRow(
+            "الخرائط" to { launchApp("com.google.android.apps.maps", "خرائط Google") },
+            "واتساب" to { launchApp("com.whatsapp", "واتساب") },
+            "اتصال" to { try { startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {} }
+        )
+        controlRow(
+            (if (darkTheme) "الوضع النهاري" else "الوضع الليلي") to {
+                darkTheme = !darkTheme
+                saveData()
+                buildDashboard()
+                Toast.makeText(this, "تم تغيير المظهر", Toast.LENGTH_SHORT).show()
+            },
+            "اختيار الموسيقى" to { chooseMusic() },
+            "عكس الهاتف" to { requestUsbScreenShare() }
+        )
+        panel.addView(text("البوصلة: ${heading.roundToInt()}°", 12f, muted))
+        AlertDialog.Builder(this)
+            .setTitle("مركز التحكم")
+            .setView(panel)
+            .setPositiveButton("إغلاق", null)
+            .show()
+    }
+
+    private fun launchApp(packageName: String, label: String) {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch == null) {
+            Toast.makeText(this, "تطبيق $label غير موجود على الجهاز", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try { startActivity(launch) }
+        catch (_: Exception) { Toast.makeText(this, "تعذر فتح $label", Toast.LENGTH_SHORT).show() }
     }
 
     private fun showSettings() {
