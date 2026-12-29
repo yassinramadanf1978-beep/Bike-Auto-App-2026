@@ -13,6 +13,12 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
 import android.media.ToneGenerator
@@ -41,6 +47,12 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private val usbMirrorRequestCode = 71
     private val prefs by lazy { getSharedPreferences("bike_auto_data", MODE_PRIVATE) }
     private lateinit var locationManager: LocationManager
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private val fusedLocationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            result.lastLocation?.let { onLocationChanged(it) }
+        }
+    }
     private lateinit var speedGauge: GaugeView
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
@@ -91,6 +103,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         restoreData()
         loadMusic()
         buildDashboard()
@@ -553,26 +566,31 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     private fun startGpsUpdates() {
         try {
-            locationManager.removeUpdates(this)
-            val gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-            val networkEnabled = try { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
-            if (!gpsEnabled && !networkEnabled) {
-                gpsText.text = "فعّل الموقع من الإعدادات"
-                gpsText.setTextColor(Color.rgb(255, 170, 70))
+            fusedLocationClient.removeLocationUpdates(fusedLocationCallback)
+            val hasFine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!hasFine && !hasCoarse) {
+                gpsText.text = "اسمح بالوصول للموقع"
                 return
             }
-            if (gpsEnabled) locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
-            if (networkEnabled) locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1500L, 0f, this, Looper.getMainLooper())
-            val cached = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .mapNotNull { provider -> try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null } }
-                .maxByOrNull { it.time }
-            if (cached != null) onLocationChanged(cached)
-            gpsText.text = "جارٍ تحديد الموقع…"
+            gpsText.text = "جارٍ تحديد الموقع بدقة عالية…"
             gpsText.setTextColor(Color.rgb(255, 190, 80))
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                .setMinUpdateIntervalMillis(500L)
+                .setMaxUpdateDelayMillis(2000L)
+                .setWaitForAccurateLocation(false)
+                .build()
+            fusedLocationClient.lastLocation
+                .addOnSuccessListener { cached -> if (cached != null) onLocationChanged(cached) }
+            fusedLocationClient.requestLocationUpdates(request, fusedLocationCallback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    gpsText.text = "تعذر تشغيل خدمات الموقع"
+                    gpsText.setTextColor(Color.rgb(255, 170, 70))
+                }
         } catch (_: SecurityException) {
             gpsText.text = "اسمح بالوصول للموقع"
         } catch (_: Exception) {
-            gpsText.text = "تعذر تشغيل GPS"
+            gpsText.text = "تعذر تشغيل خدمات الموقع"
         }
     }
 
@@ -899,6 +917,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
         try { packageReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { fusedLocationClient.removeLocationUpdates(fusedLocationCallback) } catch (_: Exception) {}
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         sensorManager.unregisterListener(this)
         if (::mapView.isInitialized) mapView.destroy()
