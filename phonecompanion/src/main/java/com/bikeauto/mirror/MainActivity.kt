@@ -25,14 +25,14 @@ class MainActivity : Activity() {
             setBackgroundColor(android.graphics.Color.rgb(15, 20, 28))
         }
         val title = TextView(this).apply {
-            text = "Bike Mirror"
+            text = "عكس شاشة الهاتف"
             textSize = 26f
             setTextColor(android.graphics.Color.WHITE)
             gravity = Gravity.CENTER
         }
         root.addView(title)
         val info = TextView(this).apply {
-            text = "اكتب عنوان IP الظاهر في تطبيق Bike Auto على التابلت. لازم الهاتف والتابلت يكونوا على نفس شبكة Wi-Fi أو نقطة الاتصال."
+            text = "وصّل الهاتف بالتابلت بسلك USB-C إلى USB-C. فعّل (USB tethering / ربط USB) من إعدادات نقطة الاتصال في الهاتف إذا ظهر الخيار. افتح Bike Auto على التابلت، واكتب عنوان IP الظاهر فيه هنا، ثم ابدأ مشاركة الشاشة ووافق على طلب أندرويد."
             textSize = 15f
             setTextColor(android.graphics.Color.LTGRAY)
             gravity = Gravity.CENTER
@@ -40,14 +40,14 @@ class MainActivity : Activity() {
         }
         root.addView(info)
         ipInput = EditText(this).apply {
-            hint = "مثال: 192.168.1.20"
+            hint = "عنوان IP للتابلت — مثال: 192.168.42.100"
             setSingleLine(true)
             setTextColor(android.graphics.Color.WHITE)
             setHintTextColor(android.graphics.Color.GRAY)
         }
         root.addView(ipInput)
         val start = Button(this).apply {
-            text = "بدء مشاركة الشاشة"
+            text = "بدء مشاركة الشاشة عبر USB"
             setOnClickListener {
                 val ip = ipInput.text.toString().trim()
                 if (ip.isBlank()) {
