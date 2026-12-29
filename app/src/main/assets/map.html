@@ -6,12 +6,17 @@
 <style>
 html,body,#map{margin:0;width:100%;height:100%;background:#121820;overflow:hidden}
 #status{position:absolute;z-index:2;top:8px;right:8px;background:#111d;color:#fff;padding:6px 9px;border-radius:8px;font:12px sans-serif}
+#searchbox{position:absolute;z-index:5;top:8px;left:8px;right:8px;display:flex;gap:5px;max-width:520px;margin:auto}
+#placeQuery{flex:1;min-width:0;border:0;border-radius:10px;padding:11px;background:#fff;color:#17202a;font:14px sans-serif;outline:none}
+#searchBtn{border:0;border-radius:10px;padding:0 15px;background:#20b987;color:#06251c;font-weight:bold}
+#searchResults{position:absolute;z-index:6;top:54px;left:8px;right:8px;max-width:520px;margin:auto;background:#142333;color:white;border-radius:10px;max-height:38%;overflow:auto;font:14px sans-serif}
+.result{padding:11px;border-bottom:1px solid #ffffff22}
 </style></head>
-<body><div id="map"></div>
+<body><div id="map"></div><div id="searchbox"><input id="placeQuery" type="search" placeholder="ابحث عن مكان في الأحساء أو السعودية" /><button id="searchBtn" onclick="searchPlace()">بحث</button></div><div id="searchResults"></div>
 <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
 <script>
 
-const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[45,24],zoom:5.2,pitch:55,bearing:-12,antialias:true});
+const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[49.588,25.383],zoom:11.5,pitch:35,bearing:-12,antialias:true});
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-left');
 let bikeMarker=null,terrainOn=true,satelliteOn=false;
 map.on('load',()=>{
@@ -72,5 +77,23 @@ window.clearBikeRoute=()=>{
 };
 
 window.goToLocation=(lat,lon)=>map.flyTo({center:[lon,lat],zoom:16,pitch:55});
-window.goToCountry=(country)=>{const p=country==='ksa'?[45.0,24.0]:[30.8,26.8];map.flyTo({center:p,zoom:5.4,pitch:country==='ksa'?45:35,duration:1000});};
+window.goToCountry=(country)=>{const p=country==='ksa'?[49.588,25.383]:[30.8,26.8];map.flyTo({center:p,zoom:country==='ksa'?11.5:5.4,pitch:country==='ksa'?35:35,duration:1000});};
+async function searchPlace(){
+ const input=document.getElementById('placeQuery'), results=document.getElementById('searchResults');
+ const q=input.value.trim(); if(!q){results.textContent='اكتب اسم المكان أولاً';return;}
+ results.textContent='جارٍ البحث…';
+ try{
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&countrycodes=sa&q='+encodeURIComponent(q);
+  const response=await fetch(url,{headers:{'Accept-Language':'ar'}});
+  if(!response.ok) throw new Error('search');
+  const places=await response.json(); results.innerHTML='';
+  if(!places.length){results.textContent='لم يتم العثور على مكان داخل السعودية';return;}
+  places.forEach(place=>{
+   const row=document.createElement('div');row.className='result';row.textContent=place.display_name;
+   row.onclick=()=>{const lat=Number(place.lat),lon=Number(place.lon);map.flyTo({center:[lon,lat],zoom:15,pitch:40,duration:1000});results.innerHTML='';};
+   results.appendChild(row);
+  });
+ }catch(e){results.textContent='تعذر البحث. تحقق من اتصال الإنترنت.';}
+}
+document.getElementById('placeQuery').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlace();});
 </script></body></html>
