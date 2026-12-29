@@ -5,6 +5,10 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.widget.ImageView
+import java.net.NetworkInterface
+import java.net.Inet4Address
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -29,6 +33,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var durationText: TextView
     private lateinit var clockText: TextView
     private lateinit var gpsStatusText: TextView
+    private lateinit var mirrorPreview: ImageView
+    private lateinit var mirrorStatusText: TextView
+    private var mirrorReceiver: MirrorReceiver? = null
     private lateinit var mapView: WebView
     private var lastLatitude: Double? = null
     private var lastLongitude: Double? = null
@@ -54,6 +61,13 @@ class MainActivity : Activity(), LocationListener {
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         buildDashboard()
         handler.post(ticker)
+        mirrorReceiver = MirrorReceiver { bytes ->
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bitmap != null) runOnUiThread {
+                mirrorPreview.setImageBitmap(bitmap)
+                mirrorStatusText.text = "الهاتف متصل — يتم عرض الشاشة الآن"
+            }
+        }.also { it.start() }
         requestGps()
     }
 
@@ -92,6 +106,14 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(actionButton("تصفير", Color.rgb(65, 82, 105)) { resetTrip() })
         root.addView(controls)
         root.addView(actionButton("اختيار ملف موسيقى", Color.rgb(45, 58, 75)) { chooseMusic() })
+        root.addView(label("عكس شاشة الهاتف", 19f))
+        mirrorStatusText = label("عنوان التابلت: " + localIpAddress() + ":8765", 12f, Color.LTGRAY)
+        root.addView(mirrorStatusText)
+        mirrorPreview = ImageView(this).apply {
+            setBackgroundColor(Color.rgb(4, 7, 10))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        root.addView(mirrorPreview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(190)))
         gpsStatusText = label("جارٍ انتظار إشارة GPS…", 13f, Color.rgb(255, 190, 80))
         root.addView(gpsStatusText)
 
@@ -131,6 +153,22 @@ class MainActivity : Activity(), LocationListener {
         root.addView(mapModes)
         root.addView(label("بيانات الخريطة: OpenFreeMap / OpenStreetMap · صور الأقمار الصناعية: Esri", 10f, Color.LTGRAY))
         setContentView(root)
+    }
+
+    private fun localIpAddress(): String {
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val addresses = interfaces.nextElement().inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (!address.isLoopbackAddress && address is Inet4Address && address.isSiteLocalAddress) {
+                        return address.hostAddress ?: "غير معروف"
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return "اتصل بشبكة Wi-Fi"
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -252,6 +290,7 @@ class MainActivity : Activity(), LocationListener {
     override fun onDestroy() {
         if (::mapView.isInitialized) { mapView.stopLoading(); mapView.destroy() }
         handler.removeCallbacks(ticker)
+        mirrorReceiver?.stopReceiver()
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         super.onDestroy()
     }
