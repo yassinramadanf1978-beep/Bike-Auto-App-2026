@@ -96,7 +96,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private var alertTone: ToneGenerator? = null
     private var lastAlertAt = 0L
     private var darkTheme = true
-    private var accent = Color.rgb(46, 220, 154)
+    private var accent = Color.rgb(168, 199, 250)
     private val routePoints = mutableListOf<Pair<Double, Double>>()
     private val musicUris = mutableListOf<Uri>()
     private var musicIndex = 0
@@ -148,7 +148,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripSaved = prefs.getBoolean("trip_saved", false)
         speedLimit = prefs.getFloat("speed_limit", 0f)
         darkTheme = prefs.getBoolean("dark_theme", true)
-        accent = prefs.getInt("accent", Color.rgb(46, 220, 154))
+        accent = prefs.getInt("accent", Color.rgb(168, 199, 250))
         val points = try { JSONArray(prefs.getString("route", "[]")) } catch (_: Exception) { JSONArray() }
         for (i in 0 until points.length()) {
             val p = points.optJSONObject(i) ?: continue
@@ -183,10 +183,10 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun buildDashboard() {
-        val bg = if (darkTheme) Color.rgb(7, 13, 23) else Color.rgb(235, 242, 246)
-        val panel = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
-        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
-        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
+        val bg = if (darkTheme) Color.rgb(18, 19, 24) else Color.rgb(235, 242, 246)
+        val panel = if (darkTheme) Color.rgb(30, 32, 38) else Color.WHITE
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(25, 27, 32)
+        val muted = if (darkTheme) Color.rgb(174, 178, 189) else Color.rgb(95, 99, 108)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -237,12 +237,12 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             setHintTextColor(muted)
             setPadding(dp(10), 0, dp(10), 0)
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (darkTheme) Color.rgb(28, 43, 59) else Color.rgb(242, 246, 249))
+                setColor(if (darkTheme) Color.rgb(41, 43, 50) else Color.rgb(238, 240, 247))
                 cornerRadius = dp(12).toFloat()
             }
         }
         mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
-        mapSearchRow.addView(action("بحث", Color.rgb(37, 112, 145)) {
+        mapSearchRow.addView(action("بحث", Color.rgb(58, 102, 170)) {
             searchMapPlace(mapSearchInput.text.toString().trim())
         }, LinearLayout.LayoutParams(dp(72), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
         mapSearchInput.setOnEditorActionListener { _, _, _ ->
@@ -259,7 +259,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         navStatusText = text("الملاحة جاهزة — ابحث عن وجهة لعرض الاتجاه والمسافة", 12f, fg).apply {
             setPadding(dp(8), dp(5), dp(8), dp(5))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (darkTheme) Color.rgb(27, 44, 59) else Color.rgb(224, 235, 242))
+                setColor(if (darkTheme) Color.rgb(41, 43, 50) else Color.rgb(232, 235, 243))
                 cornerRadius = dp(12).toFloat()
             }
         }
@@ -295,9 +295,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripButtons.addView(action("إيقاف", Color.rgb(170, 91, 48)) { stopTrip() }, weightParams())
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
         side.addView(tripButtons)
-        side.addView(action("مركز التحكم", Color.rgb(37, 112, 145)) { showControlCenter() })
+        side.addView(action("مركز التحكم", Color.rgb(58, 102, 170)) { showControlCenter() })
         content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 1.65f))
-        val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(43, 61, 79) else Color.LTGRAY) }
+        val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(62, 65, 74) else Color.LTGRAY) }
         side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
         side.addView(text("الموسيقى", 14f, fg))
         mediaStatus = text("اختر ملفاتك الموسيقية", 11f, muted)
@@ -314,8 +314,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        mediaActions.addView(action("اختيار الموسيقى", Color.rgb(47, 72, 94)) { chooseMusic() }, weightParams())
-        mediaActions.addView(action("عكس الهاتف", Color.rgb(47, 72, 94)) { requestUsbScreenShare() }, weightParams())
+        mediaActions.addView(action("اختيار الموسيقى", Color.rgb(48, 53, 65)) { chooseMusic() }, weightParams())
+        mediaActions.addView(action("عكس الهاتف", Color.rgb(48, 53, 65)) { requestUsbScreenShare() }, weightParams())
         side.addView(mediaActions)
         mirrorPreview = ImageView(this).apply {
             setBackgroundColor(Color.rgb(3, 8, 14))
@@ -323,8 +323,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             visibility = View.GONE
         }
         side.addView(mirrorPreview, LinearLayout.LayoutParams(-1, dp(64)))
-        side.addView(action("الإعدادات", Color.rgb(47, 72, 94)) { showSettings() })
-        side.addView(action("سجل الرحلات", Color.rgb(47, 72, 94)) { showHistory() })
+        side.addView(action("الإعدادات", Color.rgb(48, 53, 65)) { showSettings() })
+        side.addView(action("سجل الرحلات", Color.rgb(48, 53, 65)) { showHistory() })
         compassText = text("الاتجاه: --°", 12f, muted)
         side.addView(compassText)
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
@@ -339,7 +339,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(4), dp(12), dp(4))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (darkTheme) Color.rgb(12, 23, 36) else Color.rgb(220, 230, 236))
+                setColor(if (darkTheme) Color.rgb(25, 27, 32) else Color.rgb(232, 235, 243))
                 cornerRadius = dp(18).toFloat()
             }
         }
@@ -422,10 +422,10 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     private fun showAllAppsPage() {
         appsPageOpen = true
-        val bg = if (darkTheme) Color.rgb(7, 13, 23) else Color.rgb(235, 242, 246)
-        val panel = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
-        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
-        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
+        val bg = if (darkTheme) Color.rgb(18, 19, 24) else Color.rgb(235, 242, 246)
+        val panel = if (darkTheme) Color.rgb(30, 32, 38) else Color.WHITE
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(25, 27, 32)
+        val muted = if (darkTheme) Color.rgb(174, 178, 189) else Color.rgb(95, 99, 108)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -436,7 +436,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(action("‹", Color.rgb(47, 72, 94)) { showDashboard() }, LinearLayout.LayoutParams(dp(58), dp(48)))
+        header.addView(action("‹", Color.rgb(48, 53, 65)) { showDashboard() }, LinearLayout.LayoutParams(dp(58), dp(48)))
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -464,7 +464,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             val favoritesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             favoriteApps.forEach { info ->
                 val label = packageManager.getApplicationLabel(info).toString()
-                val favorite = action(label, Color.rgb(39, 82, 105)) {
+                val favorite = action(label, Color.rgb(48, 53, 65)) {
                     packageManager.getLaunchIntentForPackage(info.packageName)?.let { startActivity(it) }
                 }
                 favoritesRow.addView(favorite, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
@@ -608,7 +608,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             val pkg = info.packageName
             val label = packageManager.getApplicationLabel(info).toString()
             val icon = try { packageManager.getApplicationIcon(info) } catch (_: Exception) { null }
-            val item = action(label, Color.rgb(48, 78, 94)) {
+            val item = action(label, Color.rgb(48, 53, 65)) {
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
             }
             if (icon != null) item.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
@@ -959,9 +959,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun showControlCenter() {
-        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
-        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
-        val surface = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(25, 27, 32)
+        val muted = if (darkTheme) Color.rgb(174, 178, 189) else Color.rgb(95, 99, 108)
+        val surface = if (darkTheme) Color.rgb(30, 32, 38) else Color.WHITE
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -980,7 +980,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         fun tileRow(vararg entries: Pair<String, () -> Unit>) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             entries.forEach { (label, callback) ->
-                row.addView(action(label, Color.rgb(39, 70, 94), callback), LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                row.addView(action(label, Color.rgb(48, 53, 65), callback), LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
             panel.addView(row)
         }
@@ -1040,7 +1040,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 }
                 1 -> {
                     val names = arrayOf("أخضر", "أزرق", "أحمر")
-                    val colors = intArrayOf(Color.rgb(46,220,154), Color.rgb(65,160,255), Color.rgb(255,90,90))
+                    val colors = intArrayOf(Color.rgb(168, 199, 250), Color.rgb(138, 180, 248), Color.rgb(242, 184, 181))
                     AlertDialog.Builder(this).setTitle("لون العداد").setItems(names) { _, c ->
                         accent = colors[c]; speedGauge.setColors(accent, if (darkTheme) Color.WHITE else Color.DKGRAY); saveData()
                     }.show()
