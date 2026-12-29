@@ -53,6 +53,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private lateinit var compassText: TextView
     private lateinit var mapView: WebView
     private lateinit var shortcutsRow: LinearLayout
+    private var appsPageOpen = false
     private lateinit var mediaStatus: TextView
     private var mirrorPreview: ImageView? = null
     private var mirrorReceiver: MirrorReceiver? = null
@@ -298,7 +299,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 cornerRadius = dp(16).toFloat()
             }
         }
-        dock.addView(text("التطبيقات", 12f, muted), LinearLayout.LayoutParams(dp(76), dp(54)))
+        dock.addView(action("⋮", Color.rgb(47, 72, 94)) { showAllAppsPage() }, LinearLayout.LayoutParams(dp(54), dp(48)))
         val shortcutScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -315,6 +316,106 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         setContentView(root)
         rebuildShortcuts(fg)
         updateTripLabels()
+    }
+
+
+    private fun showAllAppsPage() {
+        appsPageOpen = true
+        val bg = if (darkTheme) Color.rgb(7, 13, 23) else Color.rgb(235, 242, 246)
+        val panel = if (darkTheme) Color.rgb(17, 29, 44) else Color.WHITE
+        val fg = if (darkTheme) Color.WHITE else Color.rgb(22, 35, 48)
+        val muted = if (darkTheme) Color.rgb(153, 177, 196) else Color.rgb(85, 105, 120)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(bg)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(action("‹", Color.rgb(47, 72, 94)) { showDashboard() }, LinearLayout.LayoutParams(dp(58), dp(48)))
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text("كل التطبيقات", 20f, fg))
+            addView(text("اختر التطبيق الذي تريد فتحه", 11f, muted))
+        }
+        header.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
+        page.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val appList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val apps = launcherApps()
+        val columns = 4
+        var row: LinearLayout? = null
+        apps.forEachIndexed { index, info ->
+            if (index % columns == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+                appList.addView(row, LinearLayout.LayoutParams(-1, dp(112)))
+            }
+            val label = packageManager.getApplicationLabel(info).toString()
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(7), dp(5), dp(7))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(panel)
+                    cornerRadius = dp(16).toFloat()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val launch = packageManager.getLaunchIntentForPackage(info.packageName)
+                    if (launch != null) {
+                        try { startActivity(launch) }
+                        catch (_: Exception) { Toast.makeText(this@MainActivity, "تعذر فتح التطبيق", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            }
+            val iconView = ImageView(this).apply {
+                try { setImageDrawable(packageManager.getApplicationIcon(info)) } catch (_: Exception) {}
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            tile.addView(iconView, LinearLayout.LayoutParams(dp(44), dp(44)))
+            tile.addView(text(label, 11f, fg).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-1, dp(38)))
+            row?.addView(tile, LinearLayout.LayoutParams(0, dp(100), 1f).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            })
+        }
+        if (apps.isEmpty()) {
+            appList.addView(text("لم يتم العثور على تطبيقات قابلة للفتح", 14f, muted))
+        } else {
+            val remainder = apps.size % columns
+            if (remainder != 0) repeat(columns - remainder) {
+                row?.addView(View(this), LinearLayout.LayoutParams(0, dp(100), 1f))
+            }
+        }
+        scroll.addView(appList)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(page)
+    }
+
+    private fun showDashboard() {
+        appsPageOpen = false
+        buildDashboard()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (appsPageOpen) showDashboard() else super.onBackPressed()
     }
 
     private fun panelColumn(color: Int) = LinearLayout(this).apply {
@@ -404,7 +505,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     private fun registerAppChanges() {
         packageReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) { rebuildShortcuts() }
+            override fun onReceive(context: Context?, intent: Intent?) { rebuildShortcuts(); if (appsPageOpen) showAllAppsPage() }
         }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
