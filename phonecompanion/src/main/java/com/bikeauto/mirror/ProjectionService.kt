@@ -102,11 +102,11 @@ class ProjectionService : Service() {
     private fun notification(): Notification {
         val channelId = "bike_mirror_channel"
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(channelId, "مشاركة شاشة الدراجة", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(channelId, "عكس شاشة الهاتف", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId) else Notification.Builder(this)
-        return builder.setContentTitle("Bike Mirror")
+        return builder.setContentTitle("عكس شاشة الهاتف")
             .setContentText("مشاركة الشاشة مفعّلة")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
