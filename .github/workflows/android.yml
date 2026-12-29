@@ -16,7 +16,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build unified Bike Auto APK
-        run: gradle assembleDebug
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: gradle -PMAPS_API_KEY="$MAPS_API_KEY" assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Bike-Auto-debug-apk
