@@ -21,7 +21,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(28, 32, 28, 32)
-            layoutDirection = ViewDirection.RTL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(android.graphics.Color.rgb(15, 20, 28))
         }
         val title = TextView(this).apply {
@@ -79,5 +79,4 @@ class MainActivity : Activity() {
             Toast.makeText(this, "بدأت مشاركة الشاشة. اترك التطبيق يعمل.", Toast.LENGTH_LONG).show()
         }
     }
-    private companion object { const val ViewDirection = android.view.View.LAYOUT_DIRECTION_RTL }
 }
