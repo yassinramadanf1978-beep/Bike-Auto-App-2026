@@ -241,9 +241,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         right.addView(speedGauge, LinearLayout.LayoutParams(-1, 0, 1.1f))
         right.addView(text("كم/س", 13f, muted))
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        distanceText = text("0.00 كم", 15f, fg)
-        maxText = text("0 كم/س", 15f, fg)
-        averageText = text("0 كم/س", 15f, fg)
+        distanceText = text("0.00 كم", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        maxText = text("0 كم/س", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
+        averageText = text("0 كم/س", 18f, fg).apply { setTypeface(null, android.graphics.Typeface.BOLD) }
         caloriesText = text("0 سعرة", 13f, muted)
         stats.addView(statCell("المسافة", distanceText), weightParams())
         stats.addView(statCell("أعلى سرعة", maxText), weightParams())
@@ -399,7 +399,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     private fun requestGps() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
         } else startGpsUpdates()
     }
@@ -440,7 +440,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         lastLocation = location
         gpsText.text = "● تم تحديد الموقع"
         gpsText.setTextColor(Color.rgb(60, 210, 145))
-        mapView.evaluateJavascript("window.updateBikeLocation(\${location.latitude},\${location.longitude})", null)
+        mapView.evaluateJavascript("window.updateBikeLocation(${location.latitude},${location.longitude})", null)
         val accurate = !location.hasAccuracy() || location.accuracy <= 60f
         val derivedSpeed = if (previous != null && accurate) {
             val seconds = ((location.time - previous.time).coerceAtLeast(1L)) / 1000f
@@ -734,7 +734,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     override fun onResume() {
         super.onResume()
-        if (::locationManager.isInitialized && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+        if (::locationManager.isInitialized && (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
             try { startGpsUpdates() } catch (_: Exception) {}
         }
     }
