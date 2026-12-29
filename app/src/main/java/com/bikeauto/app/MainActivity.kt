@@ -21,6 +21,8 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
@@ -267,6 +269,29 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             searchMapPlace(mapSearchInput.text.toString().trim()); true
         }
         mapPanel.addView(mapSearchRow)
+        val mapModesScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            fillViewport = true
+        }
+        val mapModesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf(
+            "عادي" to "normal",
+            "قمر صناعي" to "satellite",
+            "تضاريس" to "terrain",
+            "ليلي" to "night",
+            "3D" to "3d"
+        ).forEach { (label, mode) ->
+            mapModesRow.addView(action(label, Color.rgb(58, 102, 170)) {
+                applyMapMode(mode)
+            }, LinearLayout.LayoutParams(dp(92), dp(38)).apply {
+                setMargins(dp(3), dp(4), dp(3), dp(4))
+            })
+        }
+        mapModesScroll.addView(mapModesRow)
+        mapPanel.addView(mapModesScroll, LinearLayout.LayoutParams(-1, dp(46)))
         val embeddedMap = mapView ?: MapView(this).also { view ->
             mapView = view
             view.onCreate(null)
@@ -804,6 +829,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private fun configureEmbeddedMap(map: GoogleMap) {
         googleMap = map
         map.mapType = GoogleMap.MAP_TYPE_NORMAL
+        applyMapMode(prefs.getString("map_display_mode", "normal") ?: "normal")
         map.uiSettings.isZoomControlsEnabled = true
         map.uiSettings.isCompassEnabled = true
         map.uiSettings.isMapToolbarEnabled = true
@@ -814,6 +840,67 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         }
         map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(24.0, 45.0), 5.2f))
         lastLocation?.let { updateEmbeddedMap(it) }
+    }
+
+
+    private fun applyMapMode(mode: String) {
+        val map = googleMap ?: return
+        val selectedMode = if (mode in setOf("normal", "satellite", "terrain", "night", "3d")) mode else "normal"
+        prefs.edit().putString("map_display_mode", selectedMode).apply()
+        map.isBuildingsEnabled = selectedMode == "3d"
+        when (selectedMode) {
+            "satellite" -> {
+                map.mapType = GoogleMap.MAP_TYPE_SATELLITE
+                map.setMapStyle(null)
+            }
+            "terrain" -> {
+                map.mapType = GoogleMap.MAP_TYPE_TERRAIN
+                map.setMapStyle(null)
+            }
+            "night" -> {
+                map.mapType = GoogleMap.MAP_TYPE_NORMAL
+                map.setMapStyle(MapStyleOptions("""[
+                  {"elementType":"geometry","stylers":[{"color":"#242f3e"}]},
+                  {"elementType":"labels.text.fill","stylers":[{"color":"#746855"}]},
+                  {"elementType":"labels.text.stroke","stylers":[{"color":"#242f3e"}]},
+                  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#38414e"}]},
+                  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#212a37"}]},
+                  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#17263c"}]},
+                  {"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#d59563"}]}
+                ]"""))
+            }
+            "3d" -> {
+                map.mapType = GoogleMap.MAP_TYPE_NORMAL
+                map.setMapStyle(null)
+                val current = map.cameraPosition
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(current.target)
+                        .zoom(maxOf(current.zoom, 17f))
+                        .bearing(current.bearing)
+                        .tilt(55f)
+                        .build()
+                ))
+            }
+            else -> {
+                map.mapType = GoogleMap.MAP_TYPE_NORMAL
+                map.setMapStyle(null)
+            }
+        }
+        if (selectedMode != "3d") {
+            val current = map.cameraPosition
+            if (current.tilt > 0f) {
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(current.target)
+                        .zoom(current.zoom)
+                        .bearing(current.bearing)
+                        .tilt(0f)
+                        .build()
+                ))
+            }
+        }
+        Toast.makeText(this, "تم تغيير عرض الخريطة", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateEmbeddedMap(location: Location) {
