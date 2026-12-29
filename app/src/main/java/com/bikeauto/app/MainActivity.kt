@@ -263,11 +263,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         side.addView(compassText)
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
-        content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 2.25f))
-        content.addView(side, LinearLayout.LayoutParams(0, -1, 1f))
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-
-
         content.addView(side, LinearLayout.LayoutParams(-1, -1))
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
