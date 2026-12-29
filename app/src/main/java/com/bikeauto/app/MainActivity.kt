@@ -162,17 +162,45 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         lastGpsPoint = GeoPoint(location.latitude, location.longitude)
-        gpsStatusText.text = "GPS متصل"
+        gpsStatusText.text = "GPS متصل — جارٍ تحديث السرعة"
         gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
-        val speed = if (location.hasSpeed() && location.accuracy <= 50f) location.speed * 3.6f else 0f
-        speedText.text = String.format(Locale.getDefault(), "%.1f", speed)
+
         val previous = lastLocation
-        if (running && previous != null) {
+        val accuracyOk = !location.hasAccuracy() || location.accuracy <= 75f
+        var speedKmh = 0f
+
+        if (accuracyOk && location.hasSpeed() && location.speedAccuracyMetersPerSecond.let { !location.hasSpeedAccuracy() || it <= 5f }) {
+            speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
+        } else if (accuracyOk && previous != null) {
+            val elapsedSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
+            val movedMeters = previous.distanceTo(location)
+            if (elapsedSeconds in 0.5..10.0 && movedMeters in 1f..100f) {
+                speedKmh = ((movedMeters / elapsedSeconds) * 3.6).toFloat()
+            }
+        }
+
+        speedText.text = String.format(Locale.getDefault(), "%.1f", speedKmh)
+
+        if (running && previous != null && accuracyOk) {
             val delta = previous.distanceTo(location)
             if (delta in 0f..100f) distanceMeters += delta
             distanceText.text = String.format(Locale.getDefault(), "%.2f كم", distanceMeters / 1000f)
         }
         lastLocation = location
+    }
+
+    override fun onProviderDisabled(provider: String) {
+        if (provider == LocationManager.GPS_PROVIDER) {
+            gpsStatusText.text = "فعّل GPS من إعدادات الجهاز"
+            gpsStatusText.setTextColor(Color.rgb(255, 110, 90))
+        }
+    }
+
+    override fun onProviderEnabled(provider: String) {
+        if (provider == LocationManager.GPS_PROVIDER) {
+            gpsStatusText.text = "GPS مفعّل — جارٍ تحديد الموقع…"
+            gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
+        }
     }
 
     private fun startTrip() {
