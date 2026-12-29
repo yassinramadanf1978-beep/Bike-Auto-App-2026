@@ -52,6 +52,25 @@ window.updateBikeLocation=(lat,lon)=>{
  if(!bikeMarker){const el=document.createElement('div');el.style.cssText='width:16px;height:16px;border:3px solid white;border-radius:50%;background:#21c58b;box-shadow:0 0 0 5px #21c58b55';bikeMarker=new maplibregl.Marker({element:el}).setLngLat(p).addTo(map);}
  else bikeMarker.setLngLat(p);
 };
+
+let bikeRouteSource=null;
+window.addBikeRoutePoint=(lat,lon)=>{
+ const coords=window.bikeRouteCoords||(window.bikeRouteCoords=[]);
+ const last=coords[coords.length-1];
+ if(!last || Math.abs(last[0]-lon)+Math.abs(last[1]-lat)>0.00002) coords.push([lon,lat]);
+ if(!map.getSource('bike-auto-route')){
+   map.addSource('bike-auto-route',{type:'geojson',data:{type:'Feature',geometry:{type:'LineString',coordinates:coords},properties:{}}});
+   map.addLayer({id:'bike-auto-route-line',type:'line',source:'bike-auto-route',paint:{'line-color':'#28d99a','line-width':5,'line-opacity':0.9}});
+ } else {
+   map.getSource('bike-auto-route').setData({type:'Feature',geometry:{type:'LineString',coordinates:coords},properties:{}});
+ }
+};
+window.clearBikeRoute=()=>{
+ window.bikeRouteCoords=[];
+ if(map.getLayer('bike-auto-route-line')) map.removeLayer('bike-auto-route-line');
+ if(map.getSource('bike-auto-route')) map.removeSource('bike-auto-route');
+};
+
 window.goToLocation=(lat,lon)=>map.flyTo({center:[lon,lat],zoom:16,pitch:55});
 window.goToCountry=(country)=>{const p=country==='ksa'?[45.0,24.0]:[30.8,26.8];map.flyTo({center:p,zoom:5.4,pitch:country==='ksa'?45:35,duration:1000});};
 </script></body></html>
