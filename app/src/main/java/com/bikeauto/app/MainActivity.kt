@@ -104,6 +104,7 @@ class MainActivity : Activity(), LocationListener {
             controller.setCenter(GeoPoint(24.0, 45.0))
         }
         root.addView(mapView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(230)))
+        root.addView(label("بيانات الخريطة: © OpenStreetMap contributors · صور الأقمار الصناعية: © Esri", 10f, Color.LTGRAY))
         val mapModes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         mapModes.addView(actionButton("خريطة عادية", Color.rgb(45, 95, 125)) {
             mapView.setTileSource(TileSourceFactory.MAPNIK)
@@ -169,9 +170,11 @@ class MainActivity : Activity(), LocationListener {
         val accuracyOk = !location.hasAccuracy() || location.accuracy <= 75f
         var speedKmh = 0f
 
-        if (accuracyOk && location.hasSpeed()) {
+        if (accuracyOk && location.hasSpeed() && location.speed > 0.2f) {
             speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
         } else if (accuracyOk && previous != null) {
+            // Some devices report hasSpeed=true while returning a zero speed.
+            // Estimate speed from consecutive GPS fixes in that case.
             val elapsedSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
             val movedMeters = previous.distanceTo(location)
             if (elapsedSeconds in 0.5..10.0 && movedMeters in 1f..100f) {
