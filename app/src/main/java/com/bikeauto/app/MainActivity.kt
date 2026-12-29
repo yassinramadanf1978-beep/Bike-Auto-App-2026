@@ -36,6 +36,7 @@ import android.media.AudioManager
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
+import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -109,6 +110,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private var heading = 0f
     private var packageReceiver: BroadcastReceiver? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var textToSpeech: TextToSpeech? = null
     private var pendingVoiceSearch = false
     private val ticker = object : Runnable {
         override fun run() {
@@ -125,6 +127,14 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         restoreData()
         loadMusic()
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val result = textToSpeech?.setLanguage(Locale("ar", "SA"))
+                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    textToSpeech?.setLanguage(Locale("ar"))
+                }
+            }
+        }
         buildDashboard()
         registerAppChanges()
         handler.post(ticker)
@@ -781,6 +791,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                         routePolyline = null
                         googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
                         lastLocation?.let { updateNavigationStatus(it) }
+                        speakArabic("تم تحديد الوجهة: ${place.featureName ?: query}. المسافة المعروضة مباشرة وليست مساراً على الطرق.")
                         Toast.makeText(this, "تم العثور على المكان", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -850,6 +861,16 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val distanceTextValue = if (distance >= 1000f) String.format(Locale("ar"), "%.1f كم", distance / 1000f)
                                 else "${distance.roundToInt()} متر"
         navStatusText?.text = "الاتجاه العام: $direction  •  المسافة المباشرة: $distanceTextValue"
+    }
+
+    private fun speakArabic(message: String) {
+        val engine = textToSpeech ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "bike_auto_voice_status")
+        } else {
+            @Suppress("DEPRECATION")
+            engine.speak(message, TextToSpeech.QUEUE_FLUSH, null)
+        }
     }
 
     private fun requestGps() {
@@ -1301,6 +1322,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         player = null
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
+        try { textToSpeech?.stop(); textToSpeech?.shutdown() } catch (_: Exception) {}
+        textToSpeech = null
         try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
         try { packageReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
