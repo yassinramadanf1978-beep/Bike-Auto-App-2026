@@ -240,19 +240,6 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
-    @Deprecated("Deprecated by Android; retained for compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == usbMirrorRequestCode && resultCode == RESULT_OK && data != null) {
-            val service = Intent(this, UsbMirrorProjectionService::class.java).apply {
-                putExtra("resultCode", resultCode)
-                putExtra("resultData", data)
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-            Toast.makeText(this, "بدأ البحث عن التابلت عبر USB فقط.", Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun localIpAddress(): String {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces()
@@ -395,6 +382,15 @@ class MainActivity : Activity(), LocationListener {
     @Deprecated("Deprecated by Android; retained for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == usbMirrorRequestCode && resultCode == RESULT_OK && data != null) {
+            val service = Intent(this, UsbMirrorProjectionService::class.java).apply {
+                putExtra("resultCode", resultCode)
+                putExtra("resultData", data)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            Toast.makeText(this, "بدأ البحث عن التابلت عبر USB فقط.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == 20 && resultCode == RESULT_OK && data != null) {
             musicUris.clear()
             try {
