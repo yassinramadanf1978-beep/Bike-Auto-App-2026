@@ -67,6 +67,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private var mapMarker: Marker? = null
     private var routePolyline: Polyline? = null
     private var mapHasCenteredOnUser = false
+    private var destinationPoint: LatLng? = null
+    private var navStatusText: TextView? = null
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
     private lateinit var averageText: TextView
@@ -213,10 +215,16 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         header.addView(clockText)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
 
-        // خريطة Google مدمجة داخل لوحة القيادة.
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val side = panelColumn(panel)
-        side.addView(text("الخريطة", 18f, fg))
+        // تقسيم أفقي مستوحى من Android Auto: خريطة واسعة ولوحة قيادة جانبية.
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val mapPanel = panelColumn(panel)
+        mapPanel.layoutParams = LinearLayout.LayoutParams(0, -1, 1.65f).apply {
+            setMargins(dp(4), dp(4), dp(4), dp(4))
+        }
+        mapPanel.addView(text("الملاحة والخريطة", 17f, fg))
         val mapSearchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -233,27 +241,37 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 cornerRadius = dp(12).toFloat()
             }
         }
-        mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
         mapSearchRow.addView(action("بحث", Color.rgb(37, 112, 145)) {
             searchMapPlace(mapSearchInput.text.toString().trim())
-        }, LinearLayout.LayoutParams(dp(76), dp(44)).apply { setMargins(dp(5), 0, 0, 0) })
+        }, LinearLayout.LayoutParams(dp(72), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
         mapSearchInput.setOnEditorActionListener { _, _, _ ->
             searchMapPlace(mapSearchInput.text.toString().trim()); true
         }
-        side.addView(mapSearchRow)
+        mapPanel.addView(mapSearchRow)
         val embeddedMap = mapView ?: MapView(this).also { view ->
             mapView = view
             view.onCreate(null)
             view.getMapAsync { map -> configureEmbeddedMap(map) }
         }
         (embeddedMap.parent as? android.view.ViewGroup)?.removeView(embeddedMap)
-        side.addView(embeddedMap, LinearLayout.LayoutParams(-1, dp(250)))
-        side.addView(text("تظهر هنا خريطة Google وموقعك الحالي عند تفعيل الموقع", 11f, muted))
-        side.addView(text("عداد السرعة", 18f, fg))
+        mapPanel.addView(embeddedMap, LinearLayout.LayoutParams(-1, 0, 1f))
+        navStatusText = text("الملاحة جاهزة — ابحث عن وجهة لعرض الاتجاه والمسافة", 12f, fg).apply {
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(27, 44, 59) else Color.rgb(224, 235, 242))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        mapPanel.addView(navStatusText, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(5) })
+        val side = panelColumn(panel)
+        side.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
+            setMargins(dp(4), dp(4), dp(4), dp(4))
+        }
+        side.addView(text("عداد الدراجة", 17f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
-        side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(250)))
-        side.addView(text("كم/س — القياس الفعلي يحتاج GPS أو حساس سرعة خارجي", 12f, muted))
-        side.addView(text("كم/س", 12f, muted))
+        side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(180)))
+        side.addView(text("كم/س — السرعة الفعلية عبر GPS", 11f, muted))
         val statsGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val statsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val statsBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -279,7 +297,8 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
         side.addView(tripButtons)
         side.addView(action("مركز التحكم", Color.rgb(37, 112, 145)) { showControlCenter() })
-
+        content.addView(mapPanel)
+        content.addView(side)
         val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(43, 61, 79) else Color.LTGRAY) }
         side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
         side.addView(text("الموسيقى", 14f, fg))
@@ -312,11 +331,10 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         side.addView(compassText)
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
-        content.addView(side, LinearLayout.LayoutParams(-1, -1))
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        val scroll = HorizontalScrollView(this).apply { isFillViewport = true; isHorizontalScrollBarEnabled = false; addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // شريط سفلي ثابت: خرائط Google وواتساب والاتصال فقط.
+        // شريط سفلي ثابت بثلاثة اختصارات أساسية وزر درج التطبيقات.
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -329,7 +347,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         fun addDockApp(label: String, packageName: String? = null, intentFactory: (() -> Intent)? = null) {
             val launchIntent = try {
                 if (intentFactory != null) intentFactory()
-                else packageName?.let { packageManager.getLaunchIntentForPackage(it) }
+                else if (label == "إضافة اختصار") null else packageName?.let { packageManager.getLaunchIntentForPackage(it) }
             } catch (_: Exception) { null }
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -338,7 +356,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 isFocusable = true
                 setPadding(dp(12), dp(2), dp(12), dp(2))
                 setOnClickListener {
-                    if (launchIntent != null) {
+                    if (label == "إضافة اختصار") {
+                        chooseShortcut()
+                    } else if (launchIntent != null) {
                         try { startActivity(launchIntent) }
                         catch (_: Exception) { Toast.makeText(this@MainActivity, "تعذر فتح $label", Toast.LENGTH_SHORT).show() }
                     } else {
@@ -362,9 +382,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             tile.addView(text(label, 10f, fg))
             dock.addView(tile, LinearLayout.LayoutParams(0, dp(58), 1f))
         }
-        addDockApp("خرائط Google", "com.google.android.apps.maps")
-        addDockApp("واتساب", "com.whatsapp")
-        addDockApp("الاتصال", intentFactory = { Intent(Intent.ACTION_DIAL) })
+        addDockApp("الخرائط", "com.google.android.apps.maps")
+        addDockApp("الإعدادات", intentFactory = { Intent(android.provider.Settings.ACTION_SETTINGS) })
+        addDockApp("إضافة اختصار", intentFactory = null)
         val appsTile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -373,11 +393,18 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             setPadding(dp(10), dp(2), dp(10), dp(2))
             setOnClickListener { showAllAppsPage() }
         }
-        val dots = TextView(this).apply {
-            text = "⠿"
-            textSize = 34f
-            setTextColor(fg)
-            gravity = Gravity.CENTER
+        val dots = android.widget.GridLayout(this).apply {
+            columnCount = 3
+            rowCount = 3
+            for (i in 0 until 9) addView(View(this@MainActivity).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(fg)
+                }
+            }, android.widget.GridLayout.LayoutParams().apply {
+                width = dp(5); height = dp(5)
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            })
         }
         appsTile.addView(dots, LinearLayout.LayoutParams(dp(38), dp(36)))
         appsTile.addView(text("التطبيقات", 10f, fg))
@@ -385,6 +412,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(64)))
 
         setContentView(root)
+        root.alpha = 0f
+        root.translationY = dp(8).toFloat()
+        root.animate().alpha(1f).translationY(0f).setDuration(220L).start()
         updateTripLabels()
     }
 
@@ -476,6 +506,9 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         scroll.addView(appList)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(page)
+        page.alpha = 0f
+        page.translationY = dp(12).toFloat()
+        page.animate().alpha(1f).translationY(0f).setDuration(200L).start()
     }
 
     private fun showDashboard() {
@@ -635,10 +668,12 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                         Toast.makeText(this, "لم يتم العثور على المكان. جرّب اسماً آخر", Toast.LENGTH_LONG).show()
                     } else {
                         val point = LatLng(place.latitude, place.longitude)
+                        destinationPoint = point
                         googleMap?.clear()
                         mapMarker = googleMap?.addMarker(MarkerOptions().position(point).title(place.featureName ?: query))
                         routePolyline = null
                         googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
+                        lastLocation?.let { updateNavigationStatus(it) }
                         Toast.makeText(this, "تم العثور على المكان", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -675,10 +710,11 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         } else {
             mapMarker?.position = point
         }
-        if (!mapHasCenteredOnUser) {
+        if (!mapHasCenteredOnUser && destinationPoint == null) {
             map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
             mapHasCenteredOnUser = true
         }
+        updateNavigationStatus(location)
         if (routePoints.isNotEmpty()) {
             val points = routePoints.map { LatLng(it.first, it.second) }
             if (points.size >= 2) {
@@ -687,6 +723,26 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 } else routePolyline?.points = points
             }
         }
+    }
+
+    private fun updateNavigationStatus(current: Location) {
+        val destination = destinationPoint ?: run {
+            navStatusText?.text = "GPS نشط — ابحث عن وجهة لعرض المسافة والاتجاه"
+            return
+        }
+        val target = Location("bike-auto-destination").apply {
+            latitude = destination.latitude
+            longitude = destination.longitude
+        }
+        val distance = current.distanceTo(target)
+        val bearing = (current.bearingTo(target) + 360f) % 360f
+        val direction = when (((bearing + 22.5f) / 45f).toInt() % 8) {
+            0 -> "الشمال"; 1 -> "الشمال الشرقي"; 2 -> "الشرق"; 3 -> "الجنوب الشرقي"
+            4 -> "الجنوب"; 5 -> "الجنوب الغربي"; 6 -> "الغرب"; else -> "الشمال الغربي"
+        }
+        val distanceTextValue = if (distance >= 1000f) String.format(Locale("ar"), "%.1f كم", distance / 1000f)
+                                else "${distance.roundToInt()} متر"
+        navStatusText?.text = "الاتجاه العام: $direction  •  المسافة المباشرة: $distanceTextValue"
     }
 
     private fun requestGps() {
