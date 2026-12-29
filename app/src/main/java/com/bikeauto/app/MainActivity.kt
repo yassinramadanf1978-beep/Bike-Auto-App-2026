@@ -59,6 +59,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private var startedAt = 0L
     private var running = false
     private var autoPaused = false
+    private var tripSaved = false
     private var slowSince = 0L
     private var speedLimit = 0f
     private var alertTone: ToneGenerator? = null
@@ -110,6 +111,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         startedAt = prefs.getLong("started_at", 0L)
         running = prefs.getBoolean("running", false)
         autoPaused = prefs.getBoolean("auto_paused", false)
+        tripSaved = prefs.getBoolean("trip_saved", false)
         speedLimit = prefs.getFloat("speed_limit", 0f)
         darkTheme = prefs.getBoolean("dark_theme", true)
         accent = prefs.getInt("accent", Color.rgb(46, 220, 154))
@@ -137,6 +139,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             .putLong("started_at", startedAt)
             .putBoolean("running", running)
             .putBoolean("auto_paused", autoPaused)
+            .putBoolean("trip_saved", tripSaved)
             .putFloat("speed_limit", speedLimit)
             .putBoolean("dark_theme", darkTheme)
             .putInt("accent", accent)
@@ -205,7 +208,12 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    routePoints.forEach { (lat, lon) -> view?.evaluateJavascript("window.addBikeRoutePoint($lat,$lon)", null) }
+                }
+            }
             setBackgroundColor(bg)
             loadUrl("file:///android_asset/map.html")
         }
@@ -426,6 +434,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             startedAt = System.currentTimeMillis()
             running = true
             autoPaused = false
+            tripSaved = false
             slowSince = 0L
             lastLocationForDistance = lastLocation
             saveData()
@@ -436,18 +445,23 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         if (running) elapsedBeforeStart += System.currentTimeMillis() - startedAt
         running = false
         autoPaused = false
+        if (!tripSaved && (distanceMeters > 0f || currentElapsed() > 0L)) {
+            saveTripToHistory()
+            tripSaved = true
+        }
         saveData()
         updateTripLabels()
     }
 
     private fun resetTrip() {
-        if (distanceMeters > 0 || currentElapsed() > 0) saveTripToHistory()
+        if (!tripSaved && (distanceMeters > 0 || currentElapsed() > 0)) saveTripToHistory()
         running = false
         autoPaused = false
         elapsedBeforeStart = 0L
         startedAt = 0L
         distanceMeters = 0f
         maxSpeedKmh = 0f
+        tripSaved = false
         routePoints.clear()
         lastLocationForDistance = lastLocation
         mapView.evaluateJavascript("window.clearBikeRoute()", null)
