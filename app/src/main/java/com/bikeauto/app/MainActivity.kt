@@ -65,7 +65,9 @@ class MainActivity : Activity(), LocationListener {
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (bitmap != null) runOnUiThread {
                 mirrorPreview.setImageBitmap(bitmap)
-                mirrorStatusText.text = "الهاتف متصل — يتم عرض الشاشة الآن"
+                mirrorPreview.visibility = View.VISIBLE
+                mirrorStatusText.visibility = View.VISIBLE
+                mirrorStatusText.text = "الهاتف متصل — " + localIpAddress() + ":8765"
             }
         }.also { it.start() }
         requestGps()
@@ -75,83 +77,94 @@ class MainActivity : Activity(), LocationListener {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 28, 24, 24)
-            setBackgroundColor(Color.rgb(12, 16, 22))
+            setPadding(18, 14, 18, 14)
+            setBackgroundColor(Color.rgb(8, 12, 18))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         fun label(value: String, size: Float, color: Int = Color.WHITE): TextView =
-            TextView(this).apply { text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER; setPadding(4, 8, 4, 8) }
-        root.addView(label("دراجة أوتو", 28f))
-        root.addView(label("لوحة قيادة الدراجة", 15f, Color.LTGRAY))
-        speedText = label("0.0", 64f)
-        root.addView(speedText)
-        root.addView(label("كم/س", 18f, Color.LTGRAY))
-        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val distCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(8, 20, 8, 20) }
-        distCol.addView(label("المسافة", 16f, Color.LTGRAY))
-        distanceText = label("0.00 كم", 24f)
-        distCol.addView(distanceText)
-        val timeCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(8, 20, 8, 20) }
-        timeCol.addView(label("مدة الرحلة", 16f, Color.LTGRAY))
-        durationText = label("00:00:00", 24f)
-        timeCol.addView(durationText)
-        stats.addView(distCol, LinearLayout.LayoutParams(0, -2, 1f))
-        stats.addView(timeCol, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(stats)
-        clockText = label("--:--:--", 20f, Color.LTGRAY)
-        root.addView(clockText)
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        controls.addView(actionButton("بدء", Color.rgb(27, 145, 95)) { startTrip() })
-        controls.addView(actionButton("إيقاف", Color.rgb(180, 105, 35)) { stopTrip() })
-        controls.addView(actionButton("تصفير", Color.rgb(65, 82, 105)) { resetTrip() })
-        root.addView(controls)
-        root.addView(actionButton("اختيار ملف موسيقى", Color.rgb(45, 58, 75)) { chooseMusic() })
-        root.addView(label("عكس شاشة الهاتف", 19f))
-        mirrorStatusText = label("عنوان التابلت: " + localIpAddress() + ":8765", 12f, Color.LTGRAY)
-        root.addView(mirrorStatusText)
-        mirrorPreview = ImageView(this).apply {
-            setBackgroundColor(Color.rgb(4, 7, 10))
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            TextView(this).apply { text=value; textSize=size; setTextColor(color); gravity=Gravity.CENTER; setPadding(4,5,4,5) }
+        val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        header.addView(label("دراجة أوتو",22f), LinearLayout.LayoutParams(0,-2,1f))
+        gpsStatusText = label("● GPS",13f,Color.rgb(255,145,65)).apply {
+            setPadding(dp(12),dp(7),dp(12),dp(7))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(35,28,23)); cornerRadius=dp(18).toFloat()
+                setStroke(dp(1),Color.rgb(180,105,45))
+            }
+            setOnClickListener { try { startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) } catch (_:Exception) {} }
         }
-        root.addView(mirrorPreview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(190)))
-        gpsStatusText = label("جارٍ انتظار إشارة GPS…", 13f, Color.rgb(255, 190, 80))
-        root.addView(gpsStatusText)
+        header.addView(gpsStatusText)
+        root.addView(header)
 
-        mapView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
-            setBackgroundColor(Color.rgb(18, 24, 32))
-            loadUrl("file:///android_asset/map.html")
+        speedText = label("0.0",54f)
+        speedText.background = android.graphics.drawable.GradientDrawable().apply {
+            shape=android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.rgb(17,25,35))
+            setStroke(dp(4),Color.rgb(32,190,139))
         }
-        root.addView(mapView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(290)))
-        root.addView(label("خريطة ثلاثية الأبعاد: مبانٍ بارزة + تضاريس ارتفاعية · تحتاج إنترنت", 11f, Color.LTGRAY))
-        val mapModes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        mapModes.addView(actionButton("خريطة عادية", Color.rgb(45, 95, 125)) {
-            mapView.evaluateJavascript("window.setMapMode('normal')", null)
-        })
-        mapModes.addView(actionButton("قمر صناعي", Color.rgb(75, 85, 105)) {
-            mapView.evaluateJavascript("window.setMapMode('satellite')", null)
-        })
-        mapModes.addView(actionButton("3D", Color.rgb(95, 75, 145)) {
-            mapView.evaluateJavascript("window.setMapMode('3d')", null)
-        })
-        mapModes.addView(actionButton("السعودية", Color.rgb(65, 85, 110)) {
-            mapView.evaluateJavascript("window.goToCountry('ksa')", null)
-        })
-        mapModes.addView(actionButton("مصر", Color.rgb(65, 85, 110)) {
-            mapView.evaluateJavascript("window.goToCountry('egypt')", null)
-        })
-        mapModes.addView(actionButton("موقعي", Color.rgb(27, 145, 95)) {
-            val lat = lastLatitude
-            val lon = lastLongitude
-            if (lat != null && lon != null) mapView.evaluateJavascript("window.goToLocation($lat,$lon)", null)
-            else Toast.makeText(this, "انتظر حتى يحدد GPS موقعك", Toast.LENGTH_SHORT).show()
-        })
+        speedText.gravity=Gravity.CENTER
+        speedText.layoutParams=LinearLayout.LayoutParams(dp(190),dp(190)).apply { topMargin=dp(8); bottomMargin=dp(6) }
+        root.addView(speedText)
+        root.addView(label("كم/س",16f,Color.rgb(130,155,175)))
+
+        val stats = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        fun stat(title:String, value:TextView): LinearLayout = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+            setPadding(dp(7),dp(7),dp(7),dp(7))
+            addView(label(title,13f,Color.rgb(130,155,175))); addView(value)
+        }
+        distanceText=label("0.00 كم",19f)
+        durationText=label("00:00:00",19f)
+        clockText=label("--:--",19f)
+        stats.addView(stat("المسافة",distanceText),LinearLayout.LayoutParams(0,-2,1f))
+        stats.addView(stat("مدة الرحلة",durationText),LinearLayout.LayoutParams(0,-2,1f))
+        stats.addView(stat("الوقت",clockText),LinearLayout.LayoutParams(0,-2,1f))
+        root.addView(stats)
+        root.addView(label(java.text.SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(System.currentTimeMillis()),12f,Color.LTGRAY))
+
+        val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        controls.addView(actionButton("بدء",Color.rgb(20,135,93)){startTrip()})
+        controls.addView(actionButton("إيقاف",Color.rgb(170,91,42)){stopTrip()})
+        controls.addView(actionButton("تصفير",Color.rgb(55,70,88)){resetTrip()})
+        root.addView(controls)
+
+        root.addView(label("عكس شاشة الهاتف",16f))
+        mirrorStatusText=label("بانتظار اتصال الهاتف",11f,Color.LTGRAY).apply { visibility=View.GONE }
+        root.addView(mirrorStatusText)
+        mirrorPreview=ImageView(this).apply {
+            setBackgroundColor(Color.rgb(4,7,10)); scaleType=ImageView.ScaleType.FIT_CENTER
+            visibility=View.GONE
+        }
+        root.addView(mirrorPreview,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(150)))
+
+        root.addView(label("الصوت",14f,Color.rgb(145,165,185)))
+        val audio=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        audio.addView(actionButton("السابق",Color.rgb(42,56,72)){Toast.makeText(this@MainActivity,"لا توجد قائمة تشغيل بعد",Toast.LENGTH_SHORT).show()})
+        audio.addView(actionButton("تشغيل",Color.rgb(28,125,100)){chooseMusic()})
+        audio.addView(actionButton("التالي",Color.rgb(42,56,72)){Toast.makeText(this@MainActivity,"اختر ملفاً صوتياً أولاً",Toast.LENGTH_SHORT).show()})
+        root.addView(audio)
+        root.addView(actionButton("اختيار ملف موسيقي",Color.rgb(35,48,64)){chooseMusic()})
+
+        val shortcuts=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        shortcuts.addView(actionButton("الخرائط",Color.rgb(38,75,95)){mapView.requestFocus(); mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
+        shortcuts.addView(actionButton("الإعدادات",Color.rgb(48,58,75)){try{startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}catch(_:Exception){}})
+        shortcuts.addView(actionButton("+ اختصار",Color.rgb(65,75,95)){Toast.makeText(this@MainActivity,"إضافة اختصارات مخصصة قيد التطوير",Toast.LENGTH_SHORT).show()})
+        root.addView(shortcuts)
+
+        mapView=WebView(this).apply {
+            settings.javaScriptEnabled=true; settings.domStorageEnabled=true; settings.allowFileAccess=true
+            webViewClient=WebViewClient(); webChromeClient=WebChromeClient()
+            setBackgroundColor(Color.rgb(8,12,18)); loadUrl("file:///android_asset/map.html")
+        }
+        root.addView(label("الخريطة",15f))
+        root.addView(mapView,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(240)))
+        val mapModes=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        mapModes.addView(actionButton("ليلي",Color.rgb(42,55,75)){mapView.evaluateJavascript("window.setMapMode('normal')",null)})
+        mapModes.addView(actionButton("قمر صناعي",Color.rgb(55,65,82)){mapView.evaluateJavascript("window.setMapMode('satellite')",null)})
+        mapModes.addView(actionButton("3D",Color.rgb(65,55,105)){mapView.evaluateJavascript("window.setMapMode('3d')",null)})
+        mapModes.addView(actionButton("السعودية",Color.rgb(45,65,82)){mapView.evaluateJavascript("window.goToCountry('ksa')",null)})
+        mapModes.addView(actionButton("مصر",Color.rgb(45,65,82)){mapView.evaluateJavascript("window.goToCountry('egypt')",null)})
         root.addView(mapModes)
-        root.addView(label("بيانات الخريطة: OpenFreeMap / OpenStreetMap · صور الأقمار الصناعية: Esri", 10f, Color.LTGRAY))
         setContentView(root)
     }
 
@@ -195,7 +208,7 @@ class MainActivity : Activity(), LocationListener {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
-            gpsStatusText.text = "تم تشغيل GPS — جارٍ تحديد الموقع…"
+            gpsStatusText.text = "● GPS"
             gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
         } catch (_: Exception) {
             Toast.makeText(this, "تعذر تشغيل GPS. تأكد من تفعيل الموقع.", Toast.LENGTH_LONG).show()
@@ -212,7 +225,7 @@ class MainActivity : Activity(), LocationListener {
         lastLatitude = location.latitude
         lastLongitude = location.longitude
         if (::mapView.isInitialized) mapView.evaluateJavascript("window.updateBikeLocation(${location.latitude},${location.longitude})", null)
-        gpsStatusText.text = "GPS متصل — جارٍ تحديث السرعة"
+        gpsStatusText.text = "● GPS"
         gpsStatusText.setTextColor(Color.rgb(70, 210, 145))
 
         val previous = lastLocation
@@ -243,14 +256,14 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onProviderDisabled(provider: String) {
         if (provider == LocationManager.GPS_PROVIDER) {
-            gpsStatusText.text = "فعّل GPS من إعدادات الجهاز"
+            gpsStatusText.text = "● GPS"
             gpsStatusText.setTextColor(Color.rgb(255, 110, 90))
         }
     }
 
     override fun onProviderEnabled(provider: String) {
         if (provider == LocationManager.GPS_PROVIDER) {
-            gpsStatusText.text = "GPS مفعّل — جارٍ تحديد الموقع…"
+            gpsStatusText.text = "● GPS"
             gpsStatusText.setTextColor(Color.rgb(255, 190, 80))
         }
     }
