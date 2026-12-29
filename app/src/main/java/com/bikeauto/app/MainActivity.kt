@@ -77,6 +77,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private val handler = Handler(Looper.getMainLooper())
     private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
     private var heading = 0f
+    private var packageReceiver: BroadcastReceiver? = null
     private val ticker = object : Runnable {
         override fun run() {
             updateClockAndTrip()
@@ -92,6 +93,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         restoreData()
         loadMusic()
         buildDashboard()
+        registerAppChanges()
         handler.post(ticker)
         mirrorReceiver = MirrorReceiver { bytes ->
             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -313,34 +315,67 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private fun rebuildShortcuts(fg: Int = Color.WHITE) {
         if (!::shortcutsRow.isInitialized) return
         shortcutsRow.removeAllViews()
-        savedShortcuts.forEach { pkg ->
-            val info = try { packageManager.getApplicationInfo(pkg, 0) } catch (_: Exception) { null }
-            if (info != null) {
-                val label = packageManager.getApplicationLabel(info).toString()
-                shortcutsRow.addView(action(label, Color.rgb(48, 78, 94)) {
-                    packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-                })
+        launcherApps().forEach { info ->
+            val pkg = info.packageName
+            val label = packageManager.getApplicationLabel(info).toString()
+            val icon = try { packageManager.getApplicationIcon(info) } catch (_: Exception) { null }
+            val item = action(label, Color.rgb(48, 78, 94)) {
+                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
             }
+            if (icon != null) item.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
+            item.contentDescription = "فتح $label"
+            shortcutsRow.addView(item, LinearLayout.LayoutParams(dp(104), dp(72)).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            })
         }
     }
 
+    private fun launcherApps(): List<android.content.pm.ApplicationInfo> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0)
+        }
+        return resolved.mapNotNull { it.activityInfo?.applicationInfo }
+            .filter { it.packageName != packageName }
+            .distinctBy { it.packageName }
+            .sortedBy { packageManager.getApplicationLabel(it).toString().lowercase(Locale("ar")) }
+    }
+
     private fun chooseShortcut() {
-        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
-            .sortedBy { packageManager.getApplicationLabel(it).toString() }
+        val apps = launcherApps()
         val labels = apps.map { packageManager.getApplicationLabel(it).toString() }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("اختر تطبيقاً")
+        AlertDialog.Builder(this).setTitle("اختر تطبيقاً لإضافته للمفضلة")
             .setItems(labels) { _, which ->
                 val pkg = apps[which].packageName
                 if (!savedShortcuts.contains(pkg)) savedShortcuts.add(pkg)
                 saveData()
-                rebuildShortcuts()
+                Toast.makeText(this, "التطبيق ظاهر بالفعل في قائمة التطبيقات", Toast.LENGTH_SHORT).show()
             }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun registerAppChanges() {
+        packageReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) { rebuildShortcuts() }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(packageReceiver, filter)
+        }
     }
 
     private fun updateClockAndTrip() {
         if (!::clockText.isInitialized) return
-        clockText.text = SimpleDateFormat("EEE d MMM  HH:mm", Locale("ar")).format(Date())
+        clockText.text = SimpleDateFormat("h:mm a", Locale("ar")).format(Date())
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -372,10 +407,26 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private fun startGpsUpdates() {
         try {
             locationManager.removeUpdates(this)
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
-            gpsText.text = "● GPS جاهز"
-            gpsText.setTextColor(Color.rgb(60, 210, 145))
-        } catch (_: Exception) { gpsText.text = "GPS غير متاح" }
+            val gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            val networkEnabled = try { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
+            if (!gpsEnabled && !networkEnabled) {
+                gpsText.text = "فعّل الموقع من الإعدادات"
+                gpsText.setTextColor(Color.rgb(255, 170, 70))
+                return
+            }
+            if (gpsEnabled) locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            if (networkEnabled) locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1500L, 0f, this, Looper.getMainLooper())
+            val cached = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .mapNotNull { provider -> try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null } }
+                .maxByOrNull { it.time }
+            if (cached != null) onLocationChanged(cached)
+            gpsText.text = "جارٍ تحديد الموقع…"
+            gpsText.setTextColor(Color.rgb(255, 190, 80))
+        } catch (_: SecurityException) {
+            gpsText.text = "اسمح بالوصول للموقع"
+        } catch (_: Exception) {
+            gpsText.text = "تعذر تشغيل GPS"
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -385,10 +436,18 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        lastLocation = location
-        gpsText.text = "● GPS"
         val previous = lastLocationForDistance
-        val speed = if (location.hasSpeed() && (!location.hasAccuracy() || location.accuracy < 60f)) location.speed * 3.6f else 0f
+        lastLocation = location
+        gpsText.text = "● تم تحديد الموقع"
+        gpsText.setTextColor(Color.rgb(60, 210, 145))
+        mapView.evaluateJavascript("window.updateBikeLocation(\${location.latitude},\${location.longitude})", null)
+        val accurate = !location.hasAccuracy() || location.accuracy <= 60f
+        val derivedSpeed = if (previous != null && accurate) {
+            val seconds = ((location.time - previous.time).coerceAtLeast(1L)) / 1000f
+            (previous.distanceTo(location) / seconds) * 3.6f
+        } else 0f
+        val speed = if (location.hasSpeed() && accurate) (location.speed * 3.6f).coerceAtLeast(0f)
+                    else if (derivedSpeed.isFinite() && derivedSpeed <= 100f) derivedSpeed else 0f
         speedGauge.setSpeed(speed)
         if (running) {
             if (speed > maxSpeedKmh) maxSpeedKmh = speed
@@ -692,6 +751,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         player = null
         try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
+        try { packageReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         sensorManager.unregisterListener(this)
         if (::mapView.isInitialized) mapView.destroy()
