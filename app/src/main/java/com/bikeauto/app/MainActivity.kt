@@ -169,7 +169,7 @@ class MainActivity : Activity(), LocationListener {
         val accuracyOk = !location.hasAccuracy() || location.accuracy <= 75f
         var speedKmh = 0f
 
-        if (accuracyOk && location.hasSpeed() && location.speedAccuracyMetersPerSecond.let { !location.hasSpeedAccuracy() || it <= 5f }) {
+        if (accuracyOk && location.hasSpeed()) {
             speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
         } else if (accuracyOk && previous != null) {
             val elapsedSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
