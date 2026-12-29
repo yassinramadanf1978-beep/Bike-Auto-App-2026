@@ -116,6 +116,12 @@ class MainActivity : Activity(), LocationListener {
         mapModes.addView(actionButton("3D", Color.rgb(95, 75, 145)) {
             mapView.evaluateJavascript("window.setMapMode('3d')", null)
         })
+        mapModes.addView(actionButton("السعودية", Color.rgb(65, 85, 110)) {
+            mapView.evaluateJavascript("window.goToCountry('ksa')", null)
+        })
+        mapModes.addView(actionButton("مصر", Color.rgb(65, 85, 110)) {
+            mapView.evaluateJavascript("window.goToCountry('egypt')", null)
+        })
         mapModes.addView(actionButton("موقعي", Color.rgb(27, 145, 95)) {
             val lat = lastLatitude
             val lon = lastLongitude
