@@ -271,7 +271,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         mapPanel.addView(mapSearchRow)
         val mapModesScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            fillViewport = true
         }
         val mapModesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
