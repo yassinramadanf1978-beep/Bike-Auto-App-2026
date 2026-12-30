@@ -11,7 +11,6 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
-import android.location.Geocoder
 import android.location.LocationListener
 import android.location.LocationManager
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -20,25 +19,10 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.MapStyleOptions
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.OnMapReadyCallback
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.Marker
-import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.Polyline
-import com.google.android.gms.maps.model.PolylineOptions
 import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
 import android.media.ToneGenerator
 import android.media.AudioManager
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.RecognitionListener
-import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -68,13 +52,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         }
     }
     private lateinit var speedGauge: GaugeView
-    private var mapView: MapView? = null
-    private var googleMap: GoogleMap? = null
-    private var mapMarker: Marker? = null
-    private var routePolyline: Polyline? = null
-    private var mapHasCenteredOnUser = false
-    private var destinationPoint: LatLng? = null
-    private var navStatusText: TextView? = null
     private lateinit var distanceText: TextView
     private lateinit var durationText: TextView
     private lateinit var averageText: TextView
@@ -103,7 +80,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private var lastAlertAt = 0L
     private var darkTheme = true
     private var accent = Color.rgb(168, 199, 250)
-    private val routePoints = mutableListOf<Pair<Double, Double>>()
     private val musicUris = mutableListOf<Uri>()
     private var musicIndex = 0
     private var player: MediaPlayer? = null
@@ -111,9 +87,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
     private var heading = 0f
     private var packageReceiver: BroadcastReceiver? = null
-    private var speechRecognizer: SpeechRecognizer? = null
-    private var textToSpeech: TextToSpeech? = null
-    private var pendingVoiceSearch = false
     private val ticker = object : Runnable {
         override fun run() {
             updateClockAndTrip()
@@ -129,14 +102,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         restoreData()
         loadMusic()
-        textToSpeech = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val result = textToSpeech?.setLanguage(Locale("ar", "SA"))
-                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    textToSpeech?.setLanguage(Locale("ar"))
-                }
-            }
-        }
         buildDashboard()
         registerAppChanges()
         handler.post(ticker)
@@ -166,11 +131,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         speedLimit = prefs.getFloat("speed_limit", 0f)
         darkTheme = prefs.getBoolean("dark_theme", true)
         accent = prefs.getInt("accent", Color.rgb(168, 199, 250))
-        val points = try { JSONArray(prefs.getString("route", "[]")) } catch (_: Exception) { JSONArray() }
-        for (i in 0 until points.length()) {
-            val p = points.optJSONObject(i) ?: continue
-            routePoints.add(Pair(p.optDouble("lat"), p.optDouble("lon")))
-        }
         val shortcuts = try { JSONArray(prefs.getString("shortcuts", "[]")) } catch (_: Exception) { JSONArray() }
         savedShortcuts.clear()
         for (i in 0 until shortcuts.length()) savedShortcuts.add(shortcuts.optString(i))
@@ -179,8 +139,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
     private val savedShortcuts = mutableListOf<String>()
 
     private fun saveData() {
-        val route = JSONArray()
-        routePoints.forEach { (lat, lon) -> route.put(JSONObject().put("lat", lat).put("lon", lon)) }
         val shortcuts = JSONArray()
         savedShortcuts.forEach { shortcuts.put(it) }
         prefs.edit()
@@ -194,7 +152,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             .putFloat("speed_limit", speedLimit)
             .putBoolean("dark_theme", darkTheme)
             .putInt("accent", accent)
-            .putString("route", route.toString())
             .putString("shortcuts", shortcuts.toString())
             .apply()
     }
@@ -232,83 +189,14 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         header.addView(clockText)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
 
-        // تقسيم أفقي مستوحى من Android Auto: خريطة واسعة ولوحة قيادة جانبية.
+        // لوحة قيادة كاملة العرض بدون شاشة خرائط أو ملاحة.
         val content = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
-        val mapPanel = panelColumn(panel)
-        mapPanel.layoutParams = LinearLayout.LayoutParams(0, -1, 1.65f).apply {
-            setMargins(dp(4), dp(4), dp(4), dp(4))
-        }
-        mapPanel.addView(text("الملاحة والخريطة", 17f, fg))
-        val mapSearchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val mapSearchInput = EditText(this).apply {
-            hint = "ابحث عن مكان أو عنوان"
-            textSize = 13f
-            setSingleLine(true)
-            setTextColor(fg)
-            setHintTextColor(muted)
-            setPadding(dp(10), 0, dp(10), 0)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (darkTheme) Color.rgb(41, 43, 50) else Color.rgb(238, 240, 247))
-                cornerRadius = dp(12).toFloat()
-            }
-        }
-        mapSearchRow.addView(mapSearchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
-        mapSearchRow.addView(action("بحث", Color.rgb(58, 102, 170)) {
-            searchMapPlace(mapSearchInput.text.toString().trim())
-        }, LinearLayout.LayoutParams(dp(62), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
-        mapSearchRow.addView(action("🎙 صوت", Color.rgb(58, 102, 170)) {
-            startArabicVoiceSearch()
-        }, LinearLayout.LayoutParams(dp(76), dp(42)).apply { setMargins(dp(5), 0, 0, 0) })
-        mapSearchInput.setOnEditorActionListener { _, _, _ ->
-            searchMapPlace(mapSearchInput.text.toString().trim()); true
-        }
-        mapPanel.addView(mapSearchRow)
-        val mapModesScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val mapModesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        listOf(
-            "عادي" to "normal",
-            "قمر صناعي" to "satellite",
-            "تضاريس" to "terrain",
-            "ليلي" to "night",
-            "3D" to "3d"
-        ).forEach { (label, mode) ->
-            mapModesRow.addView(action(label, Color.rgb(58, 102, 170)) {
-                applyMapMode(mode)
-            }, LinearLayout.LayoutParams(dp(92), dp(38)).apply {
-                setMargins(dp(3), dp(4), dp(3), dp(4))
-            })
-        }
-        mapModesScroll.addView(mapModesRow)
-        mapPanel.addView(mapModesScroll, LinearLayout.LayoutParams(-1, dp(46)))
-        val embeddedMap = mapView ?: MapView(this).also { view ->
-            mapView = view
-            view.onCreate(null)
-            view.getMapAsync { map -> configureEmbeddedMap(map) }
-        }
-        (embeddedMap.parent as? android.view.ViewGroup)?.removeView(embeddedMap)
-        mapPanel.addView(embeddedMap, LinearLayout.LayoutParams(-1, 0, 1f))
-        navStatusText = text("الملاحة جاهزة — ابحث عن وجهة لعرض الاتجاه والمسافة", 12f, fg).apply {
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (darkTheme) Color.rgb(41, 43, 50) else Color.rgb(232, 235, 243))
-                cornerRadius = dp(12).toFloat()
-            }
-        }
-        mapPanel.addView(navStatusText, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(5) })
         val side = panelColumn(panel)
         side.setPadding(dp(10), dp(8), dp(10), dp(8))
-        side.layoutParams = android.widget.FrameLayout.LayoutParams(-1, -2)
+        side.layoutParams = LinearLayout.LayoutParams(-1, -2)
         side.addView(text("عداد الدراجة", 17f, fg))
         speedGauge = GaugeView(this).apply { setColors(accent, fg); setSpeed(0f) }
         side.addView(speedGauge, LinearLayout.LayoutParams(-1, dp(180)))
@@ -338,7 +226,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         tripButtons.addView(action("تصفير", Color.rgb(65, 83, 104)) { resetTrip() }, weightParams())
         side.addView(tripButtons)
         side.addView(action("مركز التحكم", Color.rgb(58, 102, 170)) { showControlCenter() })
-        content.addView(mapPanel, LinearLayout.LayoutParams(0, -1, 1.65f))
         val divider = View(this).apply { setBackgroundColor(if (darkTheme) Color.rgb(62, 65, 74) else Color.LTGRAY) }
         side.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
         side.addView(text("الموسيقى", 14f, fg))
@@ -372,7 +259,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         side.addView(action("رسالة طوارئ", Color.rgb(155, 65, 65)) { prepareEmergencyMessage() })
 
         val sideScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side) }
-        content.addView(sideScroll, LinearLayout.LayoutParams(0, -1, 1f))
+        content.addView(sideScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // شريط سفلي ثابت بثلاثة اختصارات أساسية وزر درج التطبيقات.
@@ -412,7 +299,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             val icon = ImageView(this).apply {
                 val drawable = try {
                     when (label) {
-                        "خرائط Google" -> packageManager.getApplicationIcon("com.google.android.apps.maps")
                         "واتساب" -> packageManager.getApplicationIcon("com.whatsapp")
                         else -> launchIntent?.let { packageManager.resolveActivity(it, 0)?.loadIcon(packageManager) }
                     }
@@ -425,7 +311,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             tile.addView(text(label, 10f, fg))
             dock.addView(tile, LinearLayout.LayoutParams(0, dp(58), 1f))
         }
-        addDockApp("الخرائط", "com.google.android.apps.maps")
         addDockApp("الإعدادات", intentFactory = { Intent(android.provider.Settings.ACTION_SETTINGS) })
         addDockApp("إضافة اختصار", intentFactory = null)
         val appsTile = LinearLayout(this).apply {
@@ -730,235 +615,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         caloriesText.text = "تقديري: ${(currentElapsed() / 60_000f * 5f).roundToInt()} سعرة"
     }
 
-    // Voice search is intentionally blocked while the bicycle is moving.
-    private fun startArabicVoiceSearch() {
-        if (running && (lastLocation?.speed ?: 0f) > 1.5f) {
-            Toast.makeText(this, "قف في مكان آمن أولاً قبل استخدام البحث الصوتي", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, "البحث الصوتي غير مدعوم على هذا الجهاز", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pendingVoiceSearch = true
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11)
-            return
-        }
-        beginArabicVoiceRecognition()
-    }
-
-    private fun beginArabicVoiceRecognition() {
-        try {
-            speechRecognizer?.destroy()
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
-                recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        Toast.makeText(this@MainActivity, "قل اسم المكان بعد سماع الإشارة", Toast.LENGTH_SHORT).show()
-                    }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) {
-                        Toast.makeText(this@MainActivity, "لم أتمكن من فهم الطلب الصوتي. حاول مرة أخرى.", Toast.LENGTH_LONG).show()
-                    }
-                    override fun onResults(results: Bundle?) {
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                        if (spoken.isBlank()) {
-                            Toast.makeText(this@MainActivity, "لم يتم التقاط اسم مكان", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(this@MainActivity, "البحث عن: $spoken", Toast.LENGTH_SHORT).show()
-                            searchMapPlace(spoken)
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-SA")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "قل اسم المكان الذي تريد البحث عنه")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                }
-                recognizer.startListening(intent)
-            }
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذر تشغيل البحث الصوتي", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun searchMapPlace(query: String) {
-        if (query.isBlank()) {
-            Toast.makeText(this, "اكتب اسم المكان أو العنوان أولاً", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (!Geocoder.isPresent()) {
-            Toast.makeText(this, "خدمة البحث عن العناوين غير متاحة على هذا الجهاز", Toast.LENGTH_LONG).show()
-            return
-        }
-        Toast.makeText(this, "جارٍ البحث عن $query", Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                @Suppress("DEPRECATION")
-                val matches = Geocoder(this, Locale("ar")).getFromLocationName(query, 5)
-                runOnUiThread {
-                    val place = matches?.firstOrNull()
-                    if (place == null) {
-                        Toast.makeText(this, "لم يتم العثور على المكان. جرّب اسماً آخر", Toast.LENGTH_LONG).show()
-                    } else {
-                        val point = LatLng(place.latitude, place.longitude)
-                        destinationPoint = point
-                        googleMap?.clear()
-                        mapMarker = googleMap?.addMarker(MarkerOptions().position(point).title(place.featureName ?: query))
-                        routePolyline = null
-                        googleMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
-                        lastLocation?.let { updateNavigationStatus(it) }
-                        speakArabic("تم تحديد الوجهة: ${place.featureName ?: query}. المسافة المعروضة مباشرة وليست مساراً على الطرق.")
-                        Toast.makeText(this, "تم العثور على المكان", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (_: Exception) {
-                runOnUiThread { Toast.makeText(this, "تعذر البحث الآن. تحقق من اتصال الإنترنت", Toast.LENGTH_LONG).show() }
-            }
-        }.start()
-    }
-
-    private fun configureEmbeddedMap(map: GoogleMap) {
-        googleMap = map
-        map.mapType = GoogleMap.MAP_TYPE_NORMAL
-        applyMapMode(prefs.getString("map_display_mode", "normal") ?: "normal")
-        map.uiSettings.isZoomControlsEnabled = true
-        map.uiSettings.isCompassEnabled = true
-        map.uiSettings.isMapToolbarEnabled = true
-        map.uiSettings.isMyLocationButtonEnabled = true
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            try { map.isMyLocationEnabled = true } catch (_: SecurityException) {}
-        }
-        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(24.0, 45.0), 5.2f))
-        lastLocation?.let { updateEmbeddedMap(it) }
-    }
-
-
-    private fun applyMapMode(mode: String) {
-        val map = googleMap ?: return
-        val selectedMode = if (mode in setOf("normal", "satellite", "terrain", "night", "3d")) mode else "normal"
-        prefs.edit().putString("map_display_mode", selectedMode).apply()
-        map.isBuildingsEnabled = selectedMode == "3d"
-        when (selectedMode) {
-            "satellite" -> {
-                map.mapType = GoogleMap.MAP_TYPE_SATELLITE
-                map.setMapStyle(null)
-            }
-            "terrain" -> {
-                map.mapType = GoogleMap.MAP_TYPE_TERRAIN
-                map.setMapStyle(null)
-            }
-            "night" -> {
-                map.mapType = GoogleMap.MAP_TYPE_NORMAL
-                map.setMapStyle(MapStyleOptions("""[
-                  {"elementType":"geometry","stylers":[{"color":"#242f3e"}]},
-                  {"elementType":"labels.text.fill","stylers":[{"color":"#746855"}]},
-                  {"elementType":"labels.text.stroke","stylers":[{"color":"#242f3e"}]},
-                  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#38414e"}]},
-                  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#212a37"}]},
-                  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#17263c"}]},
-                  {"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#d59563"}]}
-                ]"""))
-            }
-            "3d" -> {
-                map.mapType = GoogleMap.MAP_TYPE_NORMAL
-                map.setMapStyle(null)
-                val current = map.cameraPosition
-                map.animateCamera(CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder()
-                        .target(current.target)
-                        .zoom(maxOf(current.zoom, 17f))
-                        .bearing(current.bearing)
-                        .tilt(55f)
-                        .build()
-                ))
-            }
-            else -> {
-                map.mapType = GoogleMap.MAP_TYPE_NORMAL
-                map.setMapStyle(null)
-            }
-        }
-        if (selectedMode != "3d") {
-            val current = map.cameraPosition
-            if (current.tilt > 0f) {
-                map.animateCamera(CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder()
-                        .target(current.target)
-                        .zoom(current.zoom)
-                        .bearing(current.bearing)
-                        .tilt(0f)
-                        .build()
-                ))
-            }
-        }
-        Toast.makeText(this, "تم تغيير عرض الخريطة", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun updateEmbeddedMap(location: Location) {
-        val map = googleMap ?: return
-        val point = LatLng(location.latitude, location.longitude)
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            try { map.isMyLocationEnabled = true } catch (_: SecurityException) {}
-        }
-        if (mapMarker == null) {
-            mapMarker = map.addMarker(MarkerOptions().position(point).title("موقعك الحالي"))
-        } else {
-            mapMarker?.position = point
-        }
-        if (!mapHasCenteredOnUser && destinationPoint == null) {
-            map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f))
-            mapHasCenteredOnUser = true
-        }
-        updateNavigationStatus(location)
-        if (routePoints.isNotEmpty()) {
-            val points = routePoints.map { LatLng(it.first, it.second) }
-            if (points.size >= 2) {
-                if (routePolyline == null) {
-                    routePolyline = map.addPolyline(PolylineOptions().addAll(points).width(7f).color(Color.rgb(46, 160, 255)))
-                } else routePolyline?.points = points
-            }
-        }
-    }
-
-    private fun updateNavigationStatus(current: Location) {
-        val destination = destinationPoint ?: run {
-            navStatusText?.text = "GPS نشط — ابحث عن وجهة لعرض المسافة والاتجاه"
-            return
-        }
-        val target = Location("bike-auto-destination").apply {
-            latitude = destination.latitude
-            longitude = destination.longitude
-        }
-        val distance = current.distanceTo(target)
-        val bearing = (current.bearingTo(target) + 360f) % 360f
-        val direction = when (((bearing + 22.5f) / 45f).toInt() % 8) {
-            0 -> "الشمال"; 1 -> "الشمال الشرقي"; 2 -> "الشرق"; 3 -> "الجنوب الشرقي"
-            4 -> "الجنوب"; 5 -> "الجنوب الغربي"; 6 -> "الغرب"; else -> "الشمال الغربي"
-        }
-        val distanceTextValue = if (distance >= 1000f) String.format(Locale("ar"), "%.1f كم", distance / 1000f)
-                                else "${distance.roundToInt()} متر"
-        navStatusText?.text = "الاتجاه العام: $direction  •  المسافة المباشرة: $distanceTextValue"
-    }
-
-    private fun speakArabic(message: String) {
-        val engine = textToSpeech ?: return
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "bike_auto_voice_status")
-        } else {
-            @Suppress("DEPRECATION")
-            engine.speak(message, TextToSpeech.QUEUE_FLUSH, null)
-        }
-    }
-
     private fun requestGps() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
@@ -999,10 +655,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
             startGpsUpdates()
-        } else if (requestCode == 11) {
-            pendingVoiceSearch = false
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginArabicVoiceRecognition()
-            else Toast.makeText(this, "يلزم السماح بالميكروفون لاستخدام البحث الصوتي", Toast.LENGTH_LONG).show()
         } else if (requestCode == 10) {
             gpsText.text = "اسمح بالوصول للموقع"
         }
@@ -1021,7 +673,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         val speed = if (location.hasSpeed() && accurate) (location.speed * 3.6f).coerceAtLeast(0f)
                     else if (derivedSpeed.isFinite() && derivedSpeed <= 100f) derivedSpeed else 0f
         speedGauge.setSpeed(speed)
-        updateEmbeddedMap(location)
         if (running) {
             if (speed > maxSpeedKmh) maxSpeedKmh = speed
             if (speedLimit > 0 && speed > speedLimit && System.currentTimeMillis() - lastAlertAt > 5000) {
@@ -1034,7 +685,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
                 val delta = previous.distanceTo(location)
                 if (delta in 1f..100f) {
                     distanceMeters += delta
-                    routePoints.add(Pair(location.latitude, location.longitude))
                 }
             }
             if (speed < 1.5f) {
@@ -1101,7 +751,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
         distanceMeters = 0f
         maxSpeedKmh = 0f
         tripSaved = false
-        routePoints.clear()
         lastLocationForDistance = lastLocation
         speedGauge.setSpeed(0f)
         saveData()
@@ -1166,7 +815,6 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             panel.addView(row)
         }
         tileRow(
-            "الخرائط" to { googleMap?.let { map -> lastLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 16f)) } } },
             "كل التطبيقات" to { showAllAppsPage() },
             "الإعدادات" to { showSettings() }
         )
@@ -1241,7 +889,7 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
             Toast.makeText(this, "انتظر حتى يحدد GPS موقعك أولاً", Toast.LENGTH_LONG).show()
             return
         }
-        val body = "أحتاج إلى المساعدة. موقعي: https://maps.google.com/?q=${loc.latitude},${loc.longitude}"
+        val body = "أحتاج إلى المساعدة. إحداثيات موقعي: ${loc.latitude}, ${loc.longitude}"
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", body)
         try { startActivity(intent) } catch (_: Exception) {
             val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
@@ -1368,48 +1016,37 @@ class MainActivity : Activity(), LocationListener, SensorEventListener {
 
     override fun onStart() {
         super.onStart()
-        mapView?.onStart()
     }
 
     override fun onResume() {
         super.onResume()
-        mapView?.onResume()
         if (::locationManager.isInitialized && (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
             try { startGpsUpdates() } catch (_: Exception) {}
         }
     }
 
     override fun onPause() {
-        mapView?.onPause()
         saveData()
         super.onPause()
     }
 
     override fun onStop() {
-        mapView?.onStop()
         super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        mapView?.onSaveInstanceState(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        mapView?.onLowMemory()
     }
 
     override fun onDestroy() {
-        mapView?.onDestroy()
         saveData()
         handler.removeCallbacks(ticker)
         try { player?.release() } catch (_: Exception) {}
         player = null
-        try { speechRecognizer?.destroy() } catch (_: Exception) {}
-        speechRecognizer = null
-        try { textToSpeech?.stop(); textToSpeech?.shutdown() } catch (_: Exception) {}
-        textToSpeech = null
         try { alertTone?.release() } catch (_: Exception) {}
         mirrorReceiver?.stopReceiver()
         try { packageReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
