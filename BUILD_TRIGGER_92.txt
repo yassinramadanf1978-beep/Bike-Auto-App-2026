@@ -1,0 +1,1 @@
+Trigger a fresh APK build after updating MAPS_API_KEY. No application source changes.
